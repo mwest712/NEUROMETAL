@@ -1,0 +1,7 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+streamlit>=1.35.0
+torch
+transformers
+pandas
+numpy
+requests
