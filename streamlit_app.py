@@ -1,8 +1,10 @@
-import html, requests, torch
+import html, math, re, requests, torch
 import numpy as np
 import pandas as pd
 import torch.nn as nn
 import streamlit as st
+import streamlit.components.v1 as components
+import py3Dmol
 from transformers import AutoTokenizer, AutoModel
 
 APP_NAME = "NEUROMETAL"
@@ -55,7 +57,7 @@ h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 </style>
 """, unsafe_allow_html=True)
 
-HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.1"}
+HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.2"}
 COORD_AAS = set("HCDEMYN")
 METALS = ["Cu", "Zn", "Fe", "Mn", "Mg", "Ca"]
 ION_STYLE = {
@@ -66,6 +68,10 @@ ION_STYLE = {
     "Mg": ("rgba(45, 212, 191, 0.16)", "rgba(45, 212, 191, 0.55)", "#5EEAD4"),
     "Ca": ("rgba(250, 204, 21, 0.14)", "rgba(250, 204, 21, 0.50)", "#FEF08A"),
 }
+METAL_HEX = {"Cu": "#F59E0B", "Zn": "#38BDF8", "Fe": "#EF4444", "Mn": "#A855F7", "Mg": "#10B981", "Ca": "#EAB308"}
+AA3_MAP = {"H":"HIS","C":"CYS","D":"ASP","E":"GLU","M":"MET","Y":"TYR","N":"ASN","A":"ALA"}
+AA1_MAP = {"HIS":"H","CYS":"C","ASP":"D","GLU":"E","MET":"M","TYR":"Y","ASN":"N","ALA":"A","His":"H","Cys":"C","Asp":"D","Glu":"E","Met":"M","Tyr":"Y","Asn":"N","Ala":"A"}
+DONOR_ATOMS = {"H":"NE2","C":"SG","D":"OD1","E":"OE1","M":"SD","Y":"OH","N":"OD1","A":"O"}
 
 class Stage1Detector(nn.Module):
     def __init__(self, dim=480):
@@ -113,6 +119,221 @@ def classify_donor_geometry(aas):
     if o_c >= 3 and h_c <= 1: return "Carboxylate-rich (Fe/Mn/Mg/Ca)"
     return "Mixed-Donor Pocket"
 
+# ==============================================================================
+# 3D GENERATIVE COORDINATION COMPLEX + ALPHAFOLD CONTEXT ENGINE
+# ==============================================================================
+def parse_ligands_for_3d(ligand_str, seq=""):
+    parsed = []
+    # Match patterns like H6, Cys322, His13, D1(Cu), Asp1, Met1
+    for m in re.finditer(r"\b(His|Cys|Asp|Glu|Met|Tyr|Asn|Ala|[HCDEMYNA])(\d+)", ligand_str):
+        aa_tok, num = m.group(1), int(m.group(2))
+        aa1 = AA1_MAP.get(aa_tok, aa_tok)
+        if not any(x[1] == num for x in parsed):
+            parsed.append((aa1, num))
+    # Fallback: scan sequence if string was descriptive (like octarepeats)
+    if not parsed and seq:
+        for i, ch in enumerate(seq):
+            if ch in ("H", "C"):
+                parsed.append((ch, i + 1))
+            if len(parsed) >= 4:
+                break
+    return parsed[:6]
+
+def basis_from_dir(u):
+    u = u / np.linalg.norm(u)
+    ref = np.array([0.0, 0.0, 1.0]) if abs(u[2]) < 0.85 else np.array([1.0, 0.0, 0.0])
+    v = np.cross(u, ref); v = v / np.linalg.norm(v)
+    w = np.cross(u, v)
+    return u, v, w
+
+def build_generative_complex_pdb(metal_sym, ligands):
+    """Generates an idealized 3D atomistic PDB of the metal ion & coordinating side chains."""
+    n = len(ligands)
+    if n == 0:
+        return "", [], "No ligands parsed"
+    if n == 2:
+        dirs = [np.array([1,0,0.]), np.array([-1,0,0.])]
+        geom_name = "Linear (2-Coord)"
+    elif n == 3:
+        dirs = [np.array([1,0,0.]), np.array([-0.5,0.866,0.]), np.array([-0.5,-0.866,0.])]
+        geom_name = "Trigonal Planar (3-Coord)"
+    elif n == 4 and metal_sym == "Cu":
+        dirs = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.])]
+        geom_name = "Square Planar / 3N1O (Cu2+)"
+    elif n == 4:
+        s3 = 1.0 / math.sqrt(3.0)
+        dirs = [np.array([s3,s3,s3]), np.array([s3,-s3,-s3]), np.array([-s3,s3,-s3]), np.array([-s3,-s3,s3])]
+        geom_name = "Tetrahedral (4-Coord)"
+    elif n == 5:
+        dirs = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.]), np.array([0,0,1.])]
+        geom_name = "Square Pyramidal (5-Coord)"
+    else:
+        dirs = [np.array([1,0,0.]), np.array([-1,0,0.]), np.array([0,1,0.]), np.array([0,-1,0.]), np.array([0,0,1.]), np.array([0,0,-1.])]
+        geom_name = "Octahedral (6-Coord)"
+
+    lines = []
+    atom_id = 1
+    donor_coords = []
+
+    def add_atom(aname, res3, chain, rnum, xyz, elem, rec="ATOM  "):
+        nonlocal atom_id
+        x, y, z = xyz
+        lines.append(f"{rec}{atom_id:5d} {aname:<4s} {res3:3s} {chain}{rnum:4d}    {x:8.3f}{y:8.3f}{z:8.3f}  1.00 90.00          {elem:>2s}")
+        atom_id += 1
+
+    for idx, ((aa1, rnum), u_raw) in enumerate(zip(ligands, dirs)):
+        u, v, w = basis_from_dir(u_raw)
+        res3 = AA3_MAP.get(aa1, "HIS")
+        bond_len = 2.28 if aa1 in ("C", "M") else 2.04
+        p_don = u * bond_len
+        donor_coords.append((p_don, f"{aa1}{rnum}"))
+
+        if aa1 == "H":  # Imidazole ring extending outward
+            ne2 = p_don
+            ce1 = ne2 + 1.32*(0.55*u + 0.83*v)
+            nd1 = ce1 + 1.33*(0.90*u - 0.43*v)
+            cg  = nd1 + 1.37*(0.40*u - 0.91*v)
+            cd2 = ne2 + 1.37*(0.65*u - 0.76*v)
+            cb  = cg  + 1.50*u
+            ca  = cb  + 1.52*(0.8*u + 0.6*w)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("ND1",nd1,"N"),("CE1",ce1,"C"),("NE2",ne2,"N"),("CD2",cd2,"C")]:
+                add_atom(nm, res3, "A", rnum, pt, el)
+        elif aa1 == "C":
+            sg = p_don
+            cb = sg + 1.81*(0.92*u + 0.39*v)
+            ca = cb + 1.52*(0.85*u - 0.52*w)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("SG",sg,"S")]:
+                add_atom(nm, res3, "A", rnum, pt, el)
+        elif aa1 in ("D", "E"):
+            od1 = p_don
+            cg  = od1 + 1.26*(0.88*u + 0.47*v)
+            od2 = cg  + 1.26*(-0.35*u + 0.93*v)
+            cb  = cg  + 1.52*u
+            ca  = cb  + 1.52*(0.85*u + 0.52*w)
+            d1, d2, c_at = ("OD1","OD2","CG") if aa1=="D" else ("OE1","OE2","CD")
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),(c_at,cg,"C"),(d1,od1,"O"),(d2,od2,"O")]:
+                add_atom(nm, res3, "A", rnum, pt, el)
+        elif aa1 == "M":
+            sd = p_don
+            ce = sd + 1.80*(0.3*u + 0.95*v)
+            cg = sd + 1.80*(0.85*u - 0.52*v)
+            cb = cg + 1.52*u
+            ca = cb + 1.52*(0.85*u + 0.52*w)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("SD",sd,"S"),("CE",ce,"C")]:
+                add_atom(nm, res3, "A", rnum, pt, el)
+        else:  # Y / N / A fallback
+            oh = p_don
+            cz = oh + 1.38*u
+            ce1 = cz + 1.39*(0.5*u + 0.86*v)
+            ce2 = cz + 1.39*(0.5*u - 0.86*v)
+            cd1 = ce1 + 1.39*u
+            cd2 = ce2 + 1.39*u
+            cg = cd1 + 1.39*(0.5*u - 0.86*v)
+            cb = cg + 1.51*u
+            ca = cb + 1.52*(0.85*u + 0.52*w)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("CD1",cd1,"C"),("CD2",cd2,"C"),("CE1",ce1,"C"),("CE2",ce2,"C"),("CZ",cz,"C"),("OH",oh,"O")]:
+                add_atom(nm, res3, "A", rnum, pt, el)
+
+    m_elem = metal_sym.upper()
+    lines.append(f"HETATM{atom_id:5d} {m_elem:<4s} {m_elem:3s} M 999    {0.0:8.3f}{0.0:8.3f}{0.0:8.3f}  1.00 99.00          {m_elem:>2s}")
+    return "\n".join(lines), donor_coords, geom_name
+
+@st.cache_data(ttl=3600)
+def fetch_alphafold_pdb(acc, is_abeta42=False):
+    target_acc = "P05067" if is_abeta42 else acc
+    if not target_acc or target_acc == "N/A":
+        return ""
+    try:
+        ra = requests.get(f"https://alphafold.ebi.ac.uk/api/prediction/{target_acc}", headers=HEADERS, timeout=15)
+        if not (ra.ok and ra.json() and ra.json()[0].get("pdbUrl")):
+            return ""
+        rp = requests.get(ra.json()[0]["pdbUrl"], headers=HEADERS, timeout=20)
+        if not rp.ok:
+            return ""
+        if not is_abeta42:
+            return rp.text
+        # Slice APP residues 672-713 and renumber 1-42 for ABETA42
+        sliced = []
+        for line in rp.text.splitlines():
+            if line.startswith("ATOM  "):
+                try:
+                    rnum = int(line[22:26].strip())
+                    if 672 <= rnum <= 713:
+                        new_r = rnum - 671
+                        sliced.append(line[:22] + f"{new_r:4d}" + line[26:])
+                except Exception:
+                    pass
+        return "\n".join(sliced)
+    except Exception:
+        return ""
+
+def render_3d_py3dmol(pdb_str, metal_sym, donor_coords, mode="complex", res_nums=None):
+    view = py3Dmol.view(width=820, height=440)
+    view.setBackgroundColor("#080C17")
+    m_color = METAL_HEX.get(metal_sym, "#F59E0B")
+
+    if mode == "complex":
+        view.addModel(pdb_str, "pdb")
+        view.setStyle({"chain": "A"}, {"stick": {"colorscheme": "slateCarbon", "radius": 0.22}})
+        view.setStyle({"chain": "M"}, {"sphere": {"color": m_color, "radius": 0.85}})
+        for pt, lbl in donor_coords:
+            view.addCylinder({
+                "start": {"x": 0.0, "y": 0.0, "z": 0.0},
+                "end": {"x": float(pt[0]), "y": float(pt[1]), "z": float(pt[2])},
+                "radius": 0.09, "color": m_color, "dashed": True, "fromCap": 1, "toCap": 1
+            })
+            view.addLabel(lbl, {
+                "position": {"x": float(pt[0]*1.9), "y": float(pt[1]*1.9), "z": float(pt[2]*1.9)},
+                "backgroundColor": "#0F172A", "backgroundOpacity": 0.8,
+                "fontColor": "#F8FAFC", "fontSize": 12, "borderColor": m_color, "borderThickness": 1
+            })
+        view.addLabel(metal_sym, {
+            "position": {"x": 0.0, "y": 1.15, "z": 0.0},
+            "backgroundColor": m_color, "fontColor": "#05070E", "fontSize": 13, "bold": True
+        })
+        view.zoomTo()
+    else:
+        # Full AlphaFold protein context + placed metal ion at tightest core centroid
+        res_nums = res_nums or []
+        donor_pts = []
+        for line in pdb_str.splitlines():
+            if line.startswith("ATOM  "):
+                try:
+                    rn = int(line[22:26].strip())
+                    if rn in res_nums and line[12:16].strip() in ("NE2","ND1","SG","OD1","OE1","SD","OH","CA"):
+                        donor_pts.append((rn, line[12:16].strip(), np.array([float(line[30:38]), float(line[38:46]), float(line[46:54])])))
+                except Exception:
+                    pass
+        # Prefer sidechain donor atoms over CA
+        best_pts = {}
+        for rn, aname, pt in donor_pts:
+            if rn not in best_pts or aname != "CA":
+                best_pts[rn] = pt
+        pts_list = list(best_pts.values())
+        if pts_list:
+            center = np.mean(pts_list[:4], axis=0)
+            m_line = f"\nHETATM99999 {metal_sym:<4s} {metal_sym:3s} M 999    {center[0]:8.3f}{center[1]:8.3f}{center[2]:8.3f}  1.00 99.00          {metal_sym:>2s}"
+            pdb_with_m = pdb_str + m_line
+        else:
+            center, pdb_with_m = None, pdb_str
+
+        view.addModel(pdb_with_m, "pdb")
+        view.setStyle({"chain": "A"}, {"cartoon": {"color": "#475569", "opacity": 0.85}})
+        if res_nums:
+            view.setStyle({"chain": "A", "resi": res_nums}, {"cartoon": {"color": m_color}, "stick": {"colorscheme": "Jmol", "radius": 0.25}})
+        if center is not None:
+            view.setStyle({"chain": "M"}, {"sphere": {"color": m_color, "radius": 1.4}})
+            for pt in pts_list[:4]:
+                view.addCylinder({
+                    "start": {"x": float(center[0]), "y": float(center[1]), "z": float(center[2])},
+                    "end": {"x": float(pt[0]), "y": float(pt[1]), "z": float(pt[2])},
+                    "radius": 0.14, "color": m_color, "dashed": True
+                })
+            view.zoomTo({"resi": res_nums})
+        else:
+            view.zoomTo()
+    components.html(view._make_html(), height=455)
+
 CURATED_EPR_DB = {
     "APP": [
         ("Cu2+ (Abeta Comp. I, pH 6-7)", "Confirmed (EPR/NMR)", "Abeta 1-14 (672-685)", "Asp1 (NH2, COO-), His6 (Ne), His13 or His14 (Ne)", "3N1O distorted sq.planar; redox-active ROS generator"),
@@ -122,39 +343,39 @@ CURATED_EPR_DB = {
         ("Cu2+/Cu+ (APP CuBD)", "Confirmed (X-ray/EPR)", "E1 CuBD (147-168)", "His147, His151, Tyr168 + 2 H2O", "5-coord sq.pyramidal; shifts APP away from Abeta"),
     ],
     "ABETA42": [
-        ("Cu2+ (Comp. I, pH 6-7)", "Confirmed (EPR/NMR)", "1-14", "Asp1 (NH2, COO-), His6 (Ne), His13 or His14 (Ne)", "3N1O distorted sq.planar; redox-active ROS generator"),
-        ("Cu2+ (Comp. II, high pH)", "Confirmed (EPR/NMR)", "2-14", "His6, His13, His14 + Ala2 carbonyl O", "3N1O sq.planar; equilibrates with Comp. I"),
-        ("Cu+ (Reduced)", "Confirmed (EPR/NMR)", "13-14", "His13 (Nd), His14 (Nd)", "Linear 2-coordinate bis-His"),
-        ("Zn2+", "Confirmed (NMR/XAS)", "1-14", "His6, His13, His14 + Asp1/Glu11/Asp7", "Tetrahedral; drives rapid aggregation"),
+        ("Cu2+ (Comp. I, pH 6-7)", "Confirmed (EPR/NMR)", "1-14", "Asp1 (NH2, COO-), His6 (Ne), His13, His14", "3N1O distorted sq.planar; redox-active ROS generator"),
+        ("Cu2+ (Comp. II, high pH)", "Confirmed (EPR/NMR)", "2-14", "His6, His13, His14 + Ala2", "3N1O sq.planar; equilibrates with Comp. I"),
+        ("Cu+ (Reduced)", "Confirmed (EPR/NMR)", "13-14", "His13, His14", "Linear 2-coordinate bis-His"),
+        ("Zn2+", "Confirmed (NMR/XAS)", "1-14", "His6, His13, His14, Asp1", "Tetrahedral; drives rapid aggregation"),
     ],
     "MAPT": [
-        ("Cu2+ (Tau441 MTBD)", "Confirmed (EPR/NMR)", "R2-R3 (299-330)", "His329, His330 (R3), His299 (R2) + O ligand", "Axial / sq.planar; accelerates fibril formation"),
-        ("Cu+ (Reduced Tau441)", "Confirmed (XAS/NMR)", "R2-R3 (291-330)", "His299, Cys322 + Cys291 (or His329/330)", "Trigonal 3-coordinate"),
-        ("Zn2+ (Tau441)", "Confirmed (NMR/ITC)", "MTBD + N-term", "His299, His330, Cys322, Asp295 (+ N-term sites)", "Tetrahedral; mutating Cys291/Cys322 abolishes Zn toxicity"),
+        ("Cu2+ (Tau441 MTBD)", "Confirmed (EPR/NMR)", "R2-R3 (299-330)", "His329, His330, His299", "Axial / sq.planar; accelerates fibril formation"),
+        ("Cu+ (Reduced Tau441)", "Confirmed (XAS/NMR)", "R2-R3 (291-330)", "His299, Cys322, Cys291", "Trigonal 3-coordinate"),
+        ("Zn2+ (Tau441)", "Confirmed (NMR/ITC)", "MTBD + N-term", "His299, His330, Cys322, Asp295", "Tetrahedral; mutating Cys291/Cys322 abolishes Zn toxicity"),
     ],
     "SNCA": [
-        ("Cu2+ (Non-acetylated, in vitro)", "Confirmed (EPR/NMR)", "N-term (1-50)", "Met1 (NH2), Asp2 (N-, COO-), His50 (Nim)", "2N2O / 3N1O sq.planar; catalyzes ROS & dopamine oxidation"),
-        ("Cu2+ (N-acetylated, in vivo)", "Confirmed (EPR/NMR)", "His50 & C-term", "His50 (Nim, Val49/His50 amides, H2O) + C-term Asp121", "Met1 blocked in vivo; shifts coordination to His50 / C-term"),
-        ("Cu+ (Reduced)", "Confirmed (NMR/XAS)", "N-term (1-5)", "Met1, Met5 thioethers", "Redox-inert when membrane-bound"),
+        ("Cu2+ (Non-acetylated, in vitro)", "Confirmed (EPR/NMR)", "N-term (1-50)", "Met1, Asp2, His50", "2N2O / 3N1O sq.planar; catalyzes ROS & dopamine oxidation"),
+        ("Cu2+ (N-acetylated, in vivo)", "Confirmed (EPR/NMR)", "His50 & C-term", "His50, Asp121", "Met1 blocked in vivo; shifts coordination to His50 / C-term"),
+        ("Cu+ (Reduced)", "Confirmed (NMR/XAS)", "N-term (1-5)", "Met1, Met5", "Redox-inert when membrane-bound"),
         ("Zn2+", "Confirmed (NMR)", "50, 121-135", "Asp121, Asp135, His50", "Accelerates fibrillation"),
     ],
     "PRNP": [
-        ("Cu2+ (Octarepeat, High Cu)", "Confirmed (EPR/X-ray)", "Octarepeats (60-91)", "1 His (Ne) + 2 Gly amides (N-) + Gly carbonyl O", "3N1O sq.planar per repeat"),
-        ("Cu2+ (Octarepeat, Low Cu)", "Confirmed (EPR)", "Octarepeats (60-91)", "4 Octarepeat His imidazoles", "4N sq.planar; high-affinity redox-silent copper buffer"),
-        ("Cu2+ (Non-OR & Cis-Site)", "Confirmed (ESEEM/DEER)", "96, 111 & C-term 177", "His96, His111 + 3 N-term His + C-term His176/177", "Long-range cis-tether suppresses PrP neurotoxicity"),
-        ("Zn2+", "Confirmed (EPR/NMR)", "Octarepeats", "Octarepeat His imidazoles", "Drives cis-compaction & LRP1-mediated endocytosis"),
+        ("Cu2+ (Octarepeat, High Cu)", "Confirmed (EPR/X-ray)", "Octarepeats (60-91)", "His61, His69, His77, His85", "3N1O sq.planar per repeat"),
+        ("Cu2+ (Octarepeat, Low Cu)", "Confirmed (EPR)", "Octarepeats (60-91)", "His61, His69, His77, His85", "4N sq.planar; high-affinity redox-silent copper buffer"),
+        ("Cu2+ (Non-OR & Cis-Site)", "Confirmed (ESEEM/DEER)", "96, 111 & C-term 177", "His96, His111, His177", "Long-range cis-tether suppresses PrP neurotoxicity"),
+        ("Zn2+", "Confirmed (EPR/NMR)", "Octarepeats", "His61, His69, His77, His85", "Drives cis-compaction & LRP1-mediated endocytosis"),
     ],
     "SOD1": [
         ("Cu2+/Cu+ (Catalytic)", "Confirmed (X-ray)", "Active Site", "His46, His48, His63, His120", "Superoxide disproportionation"),
         ("Zn2+ (Structural)", "Confirmed (X-ray)", "Zn Loop", "His63, His71, His80, Asp83", "Tetrahedral; loss destabilizes ALS mutants"),
-        ("Cu (ALS Mutant Aberrant)", "Confirmed (MS/EPR)", "Dimer Interface", "Exposed Cys111", "Aberrant thiol coordination & disulfide oligomerization"),
+        ("Cu (ALS Mutant Aberrant)", "Confirmed (MS/EPR)", "Dimer Interface", "Cys111", "Aberrant thiol coordination & disulfide oligomerization"),
     ],
-    "HTT": [("Cu2+ -> Cu+ (N171/Exon-1)", "Confirmed (TIMS-MS/EPR)", "N-term (1-171)", "His82, His98 (Cu2+); Met8 + 4 N-term Cys (Cu+)", "Cys stabilizes Cu+ & drives Cu-induced oligomerization")],
-    "TARDBP": [("Cu2+ / Zn2+ (RRM1 & RRM2)", "Confirmed (NMR/MS)", "166-175 & RRM2", "His166, Met167, Cys173, Cys175 (RRM1) + RRM2", "Cu2+ drives C173-175 disulfide misfolding; Zn2+ aggregates RRM2")],
+    "HTT": [("Cu2+ -> Cu+ (N171/Exon-1)", "Confirmed (TIMS-MS/EPR)", "N-term (1-171)", "His82, His98, Met8", "Cys stabilizes Cu+ & drives Cu-induced oligomerization")],
+    "TARDBP": [("Cu2+ / Zn2+ (RRM1 & RRM2)", "Confirmed (NMR/MS)", "166-175 & RRM2", "His166, Met167, Cys173, Cys175", "Cu2+ drives C173-175 disulfide misfolding; Zn2+ aggregates RRM2")],
     "FUS": [("Zn2+", "Confirmed (NMR)", "RanBP2 ZnF (422-453)", "Cys428, Cys433, Cys444, Cys447", "Tetrahedral Cys4 zinc finger")],
-    "PRKN": [("Zn2+", "Confirmed (X-ray)", "RING0/IBR/RING1/2", "8 structural Zn2+ ions (Cys/His RING fingers)", "Oxidative/NO stress strips Zn2+ and unfolds Parkin")],
-    "SLC31A1": [("Cu2+ -> Cu+ (CTR1)", "Confirmed (EPR/X-ray)", "N-term (1-14) & TM", "Met1, Asp2, His3, His5, His6, Met7, Met9", "Reduces & imports Cu+")],
-    "MT3": [("Zn2+, Cu+", "Confirmed (NMR/MS)", "Alpha & Beta domains", "20 conserved Cys thiolates", "Swaps Cu safely with Abeta and alpha-synuclein")],
+    "PRKN": [("Zn2+", "Confirmed (X-ray)", "RING0/IBR/RING1/2", "Cys150, Cys166, Cys169, Cys182", "Oxidative/NO stress strips Zn2+ and unfolds Parkin")],
+    "SLC31A1": [("Cu2+ -> Cu+ (CTR1)", "Confirmed (EPR/X-ray)", "N-term (1-14) & TM", "Met1, Asp2, His3, His5, His6, Met7", "Reduces & imports Cu+")],
+    "MT3": [("Zn2+, Cu+", "Confirmed (NMR/MS)", "Alpha & Beta domains", "Cys6, Cys8, Cys14, Cys16, Cys20, Cys22", "Swaps Cu safely with Abeta and alpha-synuclein")],
 }
 
 CURATED_DISEASE_TAGS = {
@@ -276,7 +497,7 @@ n_genes, n_pockets = atlas_df["Gene"].nunique(), len(atlas_df)
 st.markdown(f"""
 <div class="nm-nav">
   <div class="nm-brand"><span class="nm-mark"></span> {APP_NAME}</div>
-  <div class="nm-meta"><span class="nm-live-dot"></span> v4.1 ENGINE · {device.upper()} · UCSC MILLHAUSER LAB</div>
+  <div class="nm-meta"><span class="nm-live-dot"></span> v4.2 ENGINE · {device.upper()} · UCSC MILLHAUSER LAB</div>
 </div>
 <div class="nm-hero">
   <div class="nm-eyebrow">Computational Biometal Intelligence</div>
@@ -357,6 +578,41 @@ with tab1:
             st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
             st.markdown("**Molecular Sequence Readout** *(hover highlighted ligands for probability)*")
             st.markdown(render_legend_html() + seq_html, unsafe_allow_html=True)
+
+            # -------- NEW FEATURE: 3D GENERATIVE COORDINATION VISUALIZER --------
+            st.markdown("---")
+            st.markdown("### ◆ 3D Generative Metal–Protein Coordination Visualizer")
+            valid_sites = [r for r in rows if r["Metal_Ion"] != "None Detected"]
+            if valid_sites:
+                site_labels = [f"{r['Metal_Ion']} — {r['Region']} ({r['Coordinating_Residues_&_Donors'][:45]})" for r in valid_sites]
+                vc1, vc2 = st.columns([2, 1])
+                with vc1:
+                    sel_idx = st.selectbox("Select Metal Site to Visualize in 3D:", range(len(site_labels)), format_func=lambda i: site_labels[i])
+                with vc2:
+                    view_mode = st.radio("3D View Mode:", ["Generative Coordination Complex (Atomistic)", "Full AlphaFold 3D Context"], horizontal=False)
+
+                chosen = valid_sites[sel_idx]
+                raw_m = chosen["Metal_Ion"].split(" (")[0].replace("2+", "").replace("+", "").replace("3+", "").split("/")[0].strip()
+                metal_sym = raw_m if raw_m in METAL_HEX else "Cu"
+                ligs = parse_ligands_for_3d(chosen["Coordinating_Residues_&_Donors"], seq)
+
+                if view_mode.startswith("Generative"):
+                    if ligs:
+                        pdb_gen, d_coords, geom_lbl = build_generative_complex_pdb(metal_sym, ligs)
+                        st.caption(f"Interactive 3D **Generative Induced-Fit Model** · Geometry: **{geom_lbl}** · Metal: **{metal_sym}** · Drag to rotate, scroll to zoom.")
+                        render_3d_py3dmol(pdb_gen, metal_sym, d_coords, mode="complex")
+                    else:
+                        st.info("Could not parse individual residue numbers for 3D complex generation on this site.")
+                else:
+                    af_pdb = fetch_alphafold_pdb(acc, is_abeta42=(target_gene.upper() == "ABETA42" or acc == "P05067_Abeta"))
+                    if af_pdb:
+                        rnums = [n for _, n in ligs]
+                        st.caption(f"Interactive **AlphaFold 3D Structure** ({acc}) with predicted **{metal_sym}** site & coordinating side chains highlighted.")
+                        render_3d_py3dmol(af_pdb, metal_sym, [], mode="alphafold", res_nums=rnums)
+                    else:
+                        st.warning("AlphaFold DB PDB not available for this length/entry—switch to 'Generative Coordination Complex (Atomistic)' above.")
+            else:
+                st.info("No coordinating pockets detected above 65% to render in 3D for this query.")
 
 with tab2:
     f1, f2, f3 = st.columns(3)
