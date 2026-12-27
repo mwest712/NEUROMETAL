@@ -1,4 +1,4 @@
-import html, math, re, requests, torch
+import datetime, html, json, math, os, re, base64, requests, torch
 import numpy as np
 import pandas as pd
 import torch.nn as nn
@@ -13,7 +13,6 @@ st.set_page_config(page_title=f"{APP_NAME} — Biometal Coordination AI", page_i
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap');
-
 .stApp {
     background:
         radial-gradient(ellipse 80% 50% at 50% -10%, rgba(56, 189, 248, 0.12), transparent),
@@ -22,11 +21,7 @@ st.markdown("""
     color: #E2E8F0 !important;
     font-family: 'Inter', sans-serif !important;
 }
-[data-testid="stHeader"] {
-    background: rgba(5, 7, 14, 0.72) !important;
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}
+[data-testid="stHeader"] { background: rgba(5, 7, 14, 0.72) !important; backdrop-filter: blur(12px); border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
 h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 .nm-nav { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 18px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 22px; }
 .nm-brand { font-family: 'Space Grotesk', sans-serif; font-size: 1.35rem; font-weight: 700; letter-spacing: 0.14em; color: #F8FAFC; display: flex; align-items: center; gap: 10px; }
@@ -46,7 +41,7 @@ h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 .nm-card-title { font-family: 'Space Grotesk', sans-serif; font-size: 1.35rem; font-weight: 600; color: #F8FAFC; margin-bottom: 6px; }
 .nm-card-meta { font-family: 'JetBrains Mono', monospace; font-size: 0.80rem; color: #94A3B8; line-height: 1.6; }
 .stTabs [data-baseweb="tab-list"] { gap: 6px; background: transparent; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 6px; margin-bottom: 14px; }
-.stTabs [data-baseweb="tab"] { background: transparent !important; border: 1px solid transparent !important; border-radius: 8px !important; color: #64748B !important; font-family: 'Space Grotesk', sans-serif !important; font-weight: 600 !important; font-size: 0.90rem !important; padding: 8px 14px !important; }
+.stTabs [data-baseweb="tab"] { background: transparent !important; border: 1px solid transparent !important; border-radius: 8px !important; color: #64748B !important; font-family: 'Space Grotesk', sans-serif !important; font-weight: 600 !important; font-size: 0.88rem !important; padding: 8px 12px !important; }
 .stTabs [aria-selected="true"] { background: rgba(255, 255, 255, 0.05) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; color: #F8FAFC !important; }
 .stButton > button { background: rgba(255, 255, 255, 0.03) !important; color: #CBD5E1 !important; border: 1px solid rgba(255, 255, 255, 0.10) !important; border-radius: 8px !important; font-family: 'JetBrains Mono', monospace !important; font-size: 0.78rem !important; transition: all 0.18s ease; }
 .stButton > button:hover { background: rgba(56, 189, 248, 0.10) !important; border-color: rgba(56, 189, 248, 0.45) !important; color: #F8FAFC !important; }
@@ -57,7 +52,7 @@ h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 </style>
 """, unsafe_allow_html=True)
 
-HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.3"}
+HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.4"}
 COORD_AAS = set("HCDEMYN")
 METALS = ["Cu", "Zn", "Fe", "Mn", "Mg", "Ca"]
 ION_STYLE = {
@@ -71,6 +66,15 @@ ION_STYLE = {
 METAL_HEX = {"Cu": "#F59E0B", "Zn": "#38BDF8", "Fe": "#EF4444", "Mn": "#A855F7", "Mg": "#10B981", "Ca": "#EAB308"}
 AA3_MAP = {"H":"HIS","C":"CYS","D":"ASP","E":"GLU","M":"MET","Y":"TYR","N":"ASN","A":"ALA"}
 AA1_MAP = {"HIS":"H","CYS":"C","ASP":"D","GLU":"E","MET":"M","TYR":"Y","ASN":"N","ALA":"A","His":"H","Cys":"C","Asp":"D","Glu":"E","Met":"M","Tyr":"Y","Asn":"N","Ala":"A"}
+
+GH_REPO_FULL = "mwest712/NEUROMETAL"
+CURATION_FILE = "confirmed_curations.json"
+
+def get_secret(key, default=""):
+    try:
+        return str(st.secrets.get(key, default))
+    except Exception:
+        return default
 
 class Stage1Detector(nn.Module):
     def __init__(self, dim=480):
@@ -96,16 +100,76 @@ def load_models():
     m1.eval(); m2.eval()
     return device, tok, esm, m1, m2
 
+@st.cache_data(ttl=60)
+def load_curations():
+    default = {"sites": [], "complexes": [], "pending": [], "auto_pockets": []}
+    # Try fetching latest from GitHub first if token present, else local file
+    tok = get_secret("GH_TOKEN")
+    if tok:
+        try:
+            r = requests.get(f"https://api.github.com/repos/{GH_REPO_FULL}/contents/{CURATION_FILE}",
+                             headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}, timeout=8)
+            if r.ok:
+                data = json.loads(base64.b64decode(r.json()["content"]).decode())
+                for k in default: data.setdefault(k, [])
+                return data
+        except Exception:
+            pass
+    if os.path.exists(CURATION_FILE):
+        try:
+            data = json.load(open(CURATION_FILE))
+            for k in default: data.setdefault(k, [])
+            return data
+        except Exception:
+            pass
+    return default
+
+def save_curations_to_github(data, commit_msg="Update confirmed NDD metal curations"):
+    # Always write locally so current session reflects immediately
+    with open(CURATION_FILE, "w") as f:
+        json.dump(data, f, indent=2)
+    tok = get_secret("GH_TOKEN")
+    if not tok:
+        load_curations.clear()
+        return False, "Saved locally for this session only. Add GH_TOKEN in Streamlit Secrets to save permanently to GitHub!"
+    hdrs = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}
+    url = f"https://api.github.com/repos/{GH_REPO_FULL}/contents/{CURATION_FILE}"
+    try:
+        r_get = requests.get(url, headers=hdrs, timeout=15)
+        payload = {"message": commit_msg, "content": base64.b64encode(json.dumps(data, indent=2).encode()).decode()}
+        if r_get.status_code == 200:
+            payload["sha"] = r_get.json()["sha"]
+        r_put = requests.put(url, headers=hdrs, json=payload, timeout=20)
+        load_curations.clear()
+        if r_put.status_code in (200, 201):
+            return True, "Permanently saved to GitHub and live across NEUROMETAL!"
+        return False, f"GitHub save error ({r_put.status_code}): {r_put.text[:150]}"
+    except Exception as ex:
+        load_curations.clear()
+        return False, f"Network error saving to GitHub: {ex}"
+
 @st.cache_data
-def load_atlas():
+def load_base_atlas():
     df = pd.read_csv("ndd_atlas_v4_1.csv").drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
-    # Clean overly broad non-genetic HD drug-target overlaps
     df.loc[df["Gene"].isin(["SLC6A2", "SLC6A3"]), "Diseases"] = "PD"
     df.loc[df["Gene"] == "SLC6A4", "Diseases"] = "AD,PD"
     return df
 
 device, tokenizer, esm, m1_model, m2_model = load_models()
-atlas_df = load_atlas()
+curations = load_curations()
+base_atlas_df = load_base_atlas()
+
+# Merge any auto-discovered pockets into active atlas_df
+if curations.get("auto_pockets"):
+    auto_df = pd.DataFrame(curations["auto_pockets"])
+    atlas_df = pd.concat([base_atlas_df, auto_df], ignore_index=True).drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
+else:
+    atlas_df = base_atlas_df.copy()
+
+# Mark any community/lab confirmed genes in atlas_df
+confirmed_genes_set = {str(s.get("gene", "")).upper() for s in curations.get("sites", [])}
+if confirmed_genes_set:
+    atlas_df.loc[atlas_df["Gene"].str.upper().isin(confirmed_genes_set), "Status"] = "Confirmed_Community_Lab"
 
 def get_tier(pct):
     if pct >= 85.0: return "🟢 High (>=85%)"
@@ -151,14 +215,12 @@ def build_generative_complex_pdb(metal_sym, ligands):
         dirs, geom_name = [np.array([s3,s3,s3]), np.array([s3,-s3,-s3]), np.array([-s3,s3,-s3]), np.array([-s3,-s3,s3])], "Tetrahedral (4-Coord)"
     elif n == 5: dirs, geom_name = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.]), np.array([0,0,1.])], "Square Pyramidal (5-Coord)"
     else: dirs, geom_name = [np.array([1,0,0.]), np.array([-1,0,0.]), np.array([0,1,0.]), np.array([0,-1,0.]), np.array([0,0,1.]), np.array([0,0,-1.])], "Octahedral (6-Coord)"
-
     lines, atom_id, donor_coords = [], 1, []
     def add_atom(aname, res3, chain, rnum, xyz, elem, rec="ATOM  "):
         nonlocal atom_id
         x, y, z = xyz
         lines.append(f"{rec}{atom_id:5d} {aname:<4s} {res3:3s} {chain}{rnum:4d}    {x:8.3f}{y:8.3f}{z:8.3f}  1.00 90.00          {elem:>2s}")
         atom_id += 1
-
     for (aa1, rnum), u_raw in zip(ligands, dirs):
         u, v, w = basis_from_dir(u_raw)
         res3 = AA3_MAP.get(aa1, "HIS")
@@ -246,7 +308,7 @@ def render_3d_py3dmol(pdb_str, metal_sym, donor_coords, mode="complex", res_nums
         else: view.zoomTo()
     components.html(view._make_html(), height=455)
 
-CURATED_EPR_DB = {
+BASE_CURATED_EPR_DB = {
     "APP": [
         ("Cu2+ (Abeta Comp. I, pH 6-7)", "Confirmed (EPR/NMR)", "Abeta 1-14 (672-685)", "Asp1 (NH2, COO-), His6 (Ne), His13 or His14 (Ne)", "3N1O distorted sq.planar; redox-active ROS generator"),
         ("Cu2+ (Abeta Comp. II, high pH)", "Confirmed (EPR/NMR)", "Abeta 2-14 (673-685)", "His6, His13, His14 + Ala2 carbonyl O", "3N1O sq.planar; pH-dependent equilibrium with Comp. I"),
@@ -290,6 +352,19 @@ CURATED_EPR_DB = {
     "MT3": [("Zn2+, Cu+", "Confirmed (NMR/MS)", "Alpha & Beta domains", "Cys6, Cys8, Cys14, Cys16, Cys20, Cys22", "Swaps Cu safely with Abeta and alpha-synuclein")],
 }
 
+# Dynamically merge live community/lab confirmed sites into EPR DB
+CURATED_EPR_DB = {k: list(v) for k, v in BASE_CURATED_EPR_DB.items()}
+for s in curations.get("sites", []):
+    g = str(s.get("gene", "")).strip().upper()
+    if g:
+        CURATED_EPR_DB.setdefault(g, []).append((
+            s.get("metal", "Metal"),
+            f"Confirmed ({s.get('method', 'Lab')}, {s.get('submitted_by', 'Curated')})",
+            s.get("region", "Custom"),
+            s.get("ligands", ""),
+            f"{s.get('mechanism', '')} [Ref: {s.get('reference', 'N/A')}]"
+        ))
+
 CURATED_DISEASE_TAGS = {
     "APP":"AD","ABETA42":"AD","MAPT":"AD, FTD","SNCA":"PD, DLB, MSA","PRNP":"Prion, AD","SOD1":"ALS",
     "HTT":"HD","TARDBP":"ALS, FTD","FUS":"ALS, FTD","PRKN":"PD","SLC31A1":"PD","MT3":"AD, PD, HD",
@@ -297,28 +372,22 @@ CURATED_DISEASE_TAGS = {
     "SLC6A3":"PD","SLC6A2":"PD","SLC6A4":"AD, PD"
 }
 SEQ_CACHE = {"ABETA42": ("Abeta 1-42 Peptide (APP 672-713)", "P05067_Abeta", "DAEFRHDSGYEVHHQKLVFFAEDVGSNKGAIIGLMVGGVVIA")}
-DISEASE_MAP = {
-    "All NDDs": None,
-    "Alzheimer's Disease (AD)": {"AD"},
-    "Parkinson's Disease (PD)": {"PD"},
-    "ALS / FTD": {"ALS", "FTD"},
-    "Huntington's Disease (HD)": {"HD"},
-    "Prion Disease": {"Prion"},
-    "NBIA": {"NBIA"},
-}
+DISEASE_MAP = {"All NDDs": None, "Alzheimer's Disease (AD)": {"AD"}, "Parkinson's Disease (PD)": {"PD"}, "ALS / FTD": {"ALS", "FTD"}, "Huntington's Disease (HD)": {"HD"}, "Prion Disease": {"Prion"}, "NBIA": {"NBIA"}}
 
-# Build exact bidirectional Gene <-> Disease mapping
 GENE_TO_DISEASES = {}
 for _, row in atlas_df.iterrows():
     g = str(row["Gene"]).strip().upper()
-    tags = {t.strip() for t in str(row["Diseases"]).split(",") if t.strip()}
-    GENE_TO_DISEASES.setdefault(g, set()).update(tags)
+    GENE_TO_DISEASES.setdefault(g, set()).update(t.strip() for t in str(row["Diseases"]).split(",") if t.strip())
 for g, dt in CURATED_DISEASE_TAGS.items():
-    # Override curated/cleaned mappings cleanly for known false overlaps
-    if g in ("SLC6A2", "SLC6A3", "SLC6A4"):
-        GENE_TO_DISEASES[g] = {x.strip() for x in dt.split(",") if x.strip()}
-    else:
-        GENE_TO_DISEASES.setdefault(g, set()).update(x.strip() for x in dt.split(",") if x.strip())
+    if g in ("SLC6A2", "SLC6A3", "SLC6A4"): GENE_TO_DISEASES[g] = {x.strip() for x in dt.split(",") if x.strip()}
+    else: GENE_TO_DISEASES.setdefault(g, set()).update(x.strip() for x in dt.split(",") if x.strip())
+for s in curations.get("sites", []):
+    g = str(s.get("gene", "")).strip().upper()
+    if g: GENE_TO_DISEASES.setdefault(g, set()).update(x.strip() for x in str(s.get("diseases","")).split(",") if x.strip())
+for c in curations.get("complexes", []):
+    for gk in ("protein_a", "protein_b"):
+        g = str(c.get(gk, "")).strip().upper()
+        if g: GENE_TO_DISEASES.setdefault(g, set()).update(x.strip() for x in str(c.get("diseases","")).split(",") if x.strip())
 for g in CURATED_EPR_DB:
     GENE_TO_DISEASES.setdefault(g, set())
 
@@ -352,8 +421,7 @@ def fetch_uniprot_full(gene_or_acc):
                     desc = f.get("description", "") or ""
                     if any(t in f"{lig} {desc}".lower() for t in ["copper","cu(","zinc","zn(","iron","fe(","manganese","mn(","magnesium","mg(","calcium","ca(","heme"]):
                         pos = ((f.get("location") or {}).get("start") or {}).get("value")
-                        if isinstance(pos, int) and 1 <= pos <= len(seq):
-                            u_sites.append((lig or "Metal", f"{seq[pos-1]}{pos}"))
+                        if isinstance(pos, int) and 1 <= pos <= len(seq): u_sites.append((lig or "Metal", f"{seq[pos-1]}{pos}"))
             locs = [(sl.get("location") or {}).get("value", "") for c in e.get("comments", []) if c.get("commentType")=="SUBCELLULAR LOCATION" for sl in c.get("subcellularLocations", [])]
             comp = ", ".join([x for x in locs if x][:3]) or "Unannotated"
             return rg, pn, acc, seq, u_sites, comp, disulf
@@ -418,8 +486,7 @@ def cluster_pockets(flagged):
 
 def get_compatible_genes(disease_label):
     codes = DISEASE_MAP.get(disease_label)
-    if not codes:
-        return ALL_GENES
+    if not codes: return ALL_GENES
     return sorted([g for g in ALL_GENES if codes & GENE_TO_DISEASES.get(g, set())])
 
 def get_compatible_diseases(gene_symbol):
@@ -428,57 +495,51 @@ def get_compatible_diseases(gene_symbol):
     g_tags = GENE_TO_DISEASES[gene_symbol.upper()]
     compat = ["All NDDs"]
     for d_lbl, codes in DISEASE_MAP.items():
-        if codes and (codes & g_tags):
-            compat.append(d_lbl)
+        if codes and (codes & g_tags): compat.append(d_lbl)
     return compat
 
-# Bidirectional callbacks
 def on_disease_change():
-    d = st.session_state["nm_dis"]
-    p = st.session_state["nm_prot"]
+    d, p = st.session_state["nm_dis"], st.session_state["nm_prot"]
     compat_p = get_compatible_genes(d)
     if p != ALL_PROT_PLACEHOLDER and p not in compat_p:
         st.session_state["nm_prot"] = compat_p[0] if compat_p else ALL_PROT_PLACEHOLDER
 
 def on_protein_change():
-    p = st.session_state["nm_prot"]
-    d = st.session_state["nm_dis"]
-    if p == ALL_PROT_PLACEHOLDER:
-        st.session_state["nm_dis"] = "All NDDs"
-    else:
-        compat_d = get_compatible_diseases(p)
-        if d not in compat_d:
-            st.session_state["nm_dis"] = "All NDDs"
+    p, d = st.session_state["nm_prot"], st.session_state["nm_dis"]
+    if p == ALL_PROT_PLACEHOLDER: st.session_state["nm_dis"] = "All NDDs"
+    elif d not in get_compatible_diseases(p): st.session_state["nm_dis"] = "All NDDs"
 
 def reset_filters():
     st.session_state["nm_dis"] = "All NDDs"
     st.session_state["nm_prot"] = ALL_PROT_PLACEHOLDER
     st.session_state["custom_gene_input"] = ""
 
-n_genes, n_pockets = atlas_df["Gene"].nunique(), len(atlas_df)
+n_genes, n_pockets = len(ALL_GENES), len(atlas_df)
+n_confirmed = len(curations.get("sites", [])) + len(curations.get("complexes", []))
 st.markdown(f"""
 <div class="nm-nav">
   <div class="nm-brand"><span class="nm-mark"></span> {APP_NAME}</div>
-  <div class="nm-meta"><span class="nm-live-dot"></span> v4.3 ENGINE · {device.upper()} · UCSC MILLHAUSER LAB</div>
+  <div class="nm-meta"><span class="nm-live-dot"></span> v4.4 LIVING DB · {device.upper()} · UCSC MILLHAUSER LAB</div>
 </div>
 <div class="nm-hero">
   <div class="nm-eyebrow">Computational Biometal Intelligence</div>
   <div class="nm-headline">Mapping Metal Coordination Across the Neurodegenerative Proteome</div>
-  <div class="nm-sub">Uniting experimentally solved EPR/NMR coordination spheres with two-stage ESM-2 deep learning to uncover redox-active and structural metal sites across Alzheimer's, Parkinson's, ALS, and prion biology.</div>
+  <div class="nm-sub">Uniting experimentally solved EPR/NMR coordination spheres with two-stage ESM-2 deep learning and continuous community curation across Alzheimer's, Parkinson's, ALS, and prion biology.</div>
 </div>
 <div class="nm-stats">
   <div class="nm-stat"><div class="nm-stat-val">{n_genes}</div><div class="nm-stat-lbl">NDD Proteins Indexed</div></div>
   <div class="nm-stat"><div class="nm-stat-val">{n_pockets}</div><div class="nm-stat-lbl">Coordination Pockets</div></div>
+  <div class="nm-stat"><div class="nm-stat-val">{n_confirmed}</div><div class="nm-stat-lbl">Live Curated Updates</div></div>
   <div class="nm-stat"><div class="nm-stat-val">Cu · Zn · Fe · Mn · Mg · Ca</div><div class="nm-stat-lbl">6 Metal Ion Classes</div></div>
-  <div class="nm-stat"><div class="nm-stat-val">ESM-2 + 2-Stage</div><div class="nm-stat-lbl">Disorder-Aware Model</div></div>
 </div>
 """, unsafe_allow_html=True)
 
-tab1, tab2, tab3, tab4 = st.tabs([
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "01 · Protein & Disease Lookup",
     "02 · NDD Metallome Explorer",
     "03 · Sequence & Mutant Scanner",
-    "04 · Complex Bridge [BETA]"
+    "04 · Complex Bridge [BETA]",
+    "05 · Update & Submit Discovery"
 ])
 
 with tab1:
@@ -487,7 +548,6 @@ with tab1:
     quick_targets = ["ABETA42", "PRNP", "MAPT", "SNCA", "NOX4", "ELOVL7", "SLC39A6"]
     if "nm_dis" not in st.session_state: st.session_state["nm_dis"] = "Alzheimer's Disease (AD)"
     if "nm_prot" not in st.session_state: st.session_state["nm_prot"] = "ABETA42"
-
     for qc, qg in zip(qcols, quick_targets):
         if qc.button(qg, use_container_width=True):
             st.session_state["nm_prot"] = qg
@@ -496,26 +556,14 @@ with tab1:
                 st.session_state["nm_dis"] = compat_d[1] if len(compat_d) > 1 else "All NDDs"
             st.session_state["custom_gene_input"] = ""
 
-    # Strictly compatible 2-way filtered choices
     dis_choices = get_compatible_diseases(st.session_state["nm_prot"])
-    if st.session_state["nm_dis"] not in dis_choices:
-        st.session_state["nm_dis"] = "All NDDs"
-
+    if st.session_state["nm_dis"] not in dis_choices: st.session_state["nm_dis"] = "All NDDs"
     prot_choices = [ALL_PROT_PLACEHOLDER] + get_compatible_genes(st.session_state["nm_dis"])
-    if st.session_state["nm_prot"] not in prot_choices:
-        st.session_state["nm_prot"] = prot_choices[1] if len(prot_choices) > 1 else ALL_PROT_PLACEHOLDER
+    if st.session_state["nm_prot"] not in prot_choices: st.session_state["nm_prot"] = prot_choices[1] if len(prot_choices) > 1 else ALL_PROT_PLACEHOLDER
 
     c1, c2, c3 = st.columns([2, 2.2, 0.9])
-    with c1:
-        dis_sel = st.selectbox(
-            f"1. Disease ({len(dis_choices)-1} compatible)" if st.session_state["nm_prot"] != ALL_PROT_PLACEHOLDER else "1. Disease (All NDDs)",
-            dis_choices, key="nm_dis", on_change=on_disease_change
-        )
-    with c2:
-        prot_sel = st.selectbox(
-            f"2. Protein ({len(prot_choices)-1} compatible)",
-            prot_choices, key="nm_prot", on_change=on_protein_change
-        )
+    with c1: dis_sel = st.selectbox(f"1. Disease ({len(dis_choices)-1} compatible)" if st.session_state["nm_prot"] != ALL_PROT_PLACEHOLDER else "1. Disease (All NDDs)", dis_choices, key="nm_dis", on_change=on_disease_change)
+    with c2: prot_sel = st.selectbox(f"2. Protein ({len(prot_choices)-1} compatible)", prot_choices, key="nm_prot", on_change=on_protein_change)
     with c3:
         st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
         st.button("↺ Reset Both", on_click=reset_filters, use_container_width=True)
@@ -528,17 +576,13 @@ with tab1:
     else:
         with st.spinner(f"Querying NEUROMETAL for {target_gene}..."):
             sym, pname, acc, seq, u_sites, comp, disulf = fetch_uniprot_full(target_gene)
-            if not seq:
-                st.error(f"Could not find human protein `{target_gene}` in UniProt.")
+            if not seq: st.error(f"Could not find human protein `{target_gene}` in UniProt.")
             else:
                 dtags = sorted(GENE_TO_DISEASES.get(sym.upper(), set()) | GENE_TO_DISEASES.get(target_gene.upper(), set()))
                 d_str = ", ".join(dtags) if dtags else "General / User Query"
-
-                # Compatibility check if user typed a custom gene while a specific disease is active
                 sel_codes = DISEASE_MAP.get(dis_sel)
                 if custom_gene.strip() and sel_codes and dtags and not (sel_codes & set(dtags)):
                     st.warning(f"⚠️ Note: `{sym}` is linked to `{d_str}`, which is NOT associated with **{dis_sel}**.")
-
                 rows = []
                 for key in (target_gene.upper(), sym.upper()):
                     if key in CURATED_EPR_DB:
@@ -565,6 +609,13 @@ with tab1:
                 """, unsafe_allow_html=True)
                 st.caption("`AI_Confidence (%)` = average AI certainty across **all** flagged coordinating ligands in the pocket.")
                 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+                # Show confirmed metal-bridged complexes involving this protein
+                rel_cplx = [c for c in curations.get("complexes", []) if sym.upper() in (str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper()) or target_gene.upper() in (str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper())]
+                if rel_cplx:
+                    st.markdown("**Confirmed Metal-Bridged Complexes Involving This Protein:**")
+                    st.dataframe(pd.DataFrame(rel_cplx)[["protein_a","protein_b","metal","shared_ligands","mechanism","method","reference"]], use_container_width=True, hide_index=True)
+
                 st.markdown("**Molecular Sequence Readout** *(hover highlighted ligands for probability)*")
                 st.markdown(render_legend_html() + seq_html, unsafe_allow_html=True)
 
@@ -574,10 +625,8 @@ with tab1:
                 if valid_sites:
                     site_labels = [f"{r['Metal_Ion']} — {r['Region']} ({r['Coordinating_Residues_&_Donors'][:45]})" for r in valid_sites]
                     vc1, vc2 = st.columns([2, 1])
-                    with vc1:
-                        sel_idx = st.selectbox("Select Metal Site to Visualize in 3D:", range(len(site_labels)), format_func=lambda i: site_labels[i])
-                    with vc2:
-                        view_mode = st.radio("3D View Mode:", ["Generative Coordination Complex (Atomistic)", "Full AlphaFold 3D Context"], horizontal=False)
+                    with vc1: sel_idx = st.selectbox("Select Metal Site to Visualize in 3D:", range(len(site_labels)), format_func=lambda i: site_labels[i])
+                    with vc2: view_mode = st.radio("3D View Mode:", ["Generative Coordination Complex (Atomistic)", "Full AlphaFold 3D Context"], horizontal=False)
                     chosen = valid_sites[sel_idx]
                     raw_m = chosen["Metal_Ion"].split(" (")[0].replace("2+", "").replace("+", "").replace("3+", "").split("/")[0].strip()
                     metal_sym = raw_m if raw_m in METAL_HEX else "Cu"
@@ -587,13 +636,12 @@ with tab1:
                             pdb_gen, d_coords, geom_lbl = build_generative_complex_pdb(metal_sym, ligs)
                             st.caption(f"Interactive 3D **Generative Induced-Fit Model** · Geometry: **{geom_lbl}** · Metal: **{metal_sym}** · Drag to rotate, scroll to zoom.")
                             render_3d_py3dmol(pdb_gen, metal_sym, d_coords, mode="complex")
-                        else: st.info("Could not parse individual residue numbers for 3D complex generation on this site.")
+                        else: st.info("Could not parse residue numbers for 3D complex generation on this site.")
                     else:
                         af_pdb = fetch_alphafold_pdb(acc, is_abeta42=(target_gene.upper() == "ABETA42" or acc == "P05067_Abeta"))
                         if af_pdb:
-                            rnums = [n for _, n in ligs]
                             st.caption(f"Interactive **AlphaFold 3D Structure** ({acc}) with predicted **{metal_sym}** site & coordinating side chains highlighted.")
-                            render_3d_py3dmol(af_pdb, metal_sym, [], mode="alphafold", res_nums=rnums)
+                            render_3d_py3dmol(af_pdb, metal_sym, [], mode="alphafold", res_nums=[n for _, n in ligs])
                         else: st.warning("AlphaFold DB PDB not available for this length/entry—switch to 'Generative Coordination Complex (Atomistic)' above.")
                 else:
                     st.info("No coordinating pockets detected above 65% to render in 3D for this query.")
@@ -605,7 +653,7 @@ with tab2:
     with f3: df_met = st.selectbox("Predicted Metal", ["All"] + METALS)
     f4, f5, f6 = st.columns(3)
     with f4: cf = st.selectbox("Brain Compartment", ["Synapse / Extracellular / Endosome / ER / Mito Only", "All Compartments"])
-    with f5: sf = st.selectbox("Status", ["Unstudied_Target", "Known_Metal_Protein", "All"])
+    with f5: sf = st.selectbox("Status", ["Unstudied_Target", "Confirmed_Community_Lab", "Known_Metal_Protein", "All"])
     with f6: zf = st.checkbox("Hide Skin/Muscle/Canonical ZNF TFs", value=True)
     d = atlas_df.copy()
     if gf.strip(): d = d[d["Gene"].str.upper().str.contains(gf.strip().upper(), na=False) | d["UniProt"].str.upper().str.contains(gf.strip().upper(), na=False)]
@@ -636,15 +684,22 @@ with tab4:
     st.markdown("""
     <div class="nm-beta">
       <div style="font-family:'JetBrains Mono',monospace;font-size:0.74rem;color:#F59E0B;font-weight:700;letter-spacing:0.1em;margin-bottom:4px;">EXPERIMENTAL BETA v0.1 · INTERMOLECULAR METAL-BRIDGE SCREEN</div>
-      <div style="font-size:0.88rem;color:#CBD5E1;line-height:1.5;">Pre-screens two NDD proteins independently to rank compatible <code>Cu / Zn</code> co-ligands (e.g., <code>PrP–Cu2+–Aβ</code>). Sequence-level hypothesis generator only—does not yet compute 3D steric fit or pH competition.</div>
+      <div style="font-size:0.88rem;color:#CBD5E1;line-height:1.5;">Pre-screens two NDD proteins independently to rank compatible <code>Cu / Zn</code> co-ligands (e.g., <code>PrP–Cu2+–Aβ</code>). Confirmed complexes added in Tab 05 automatically feed into partner suggestions here.</div>
     </div>
     """, unsafe_allow_html=True)
     KNOWN_PRIORS = {"PRNP":["ABETA42","APP","LRP1","CLU","MAPT","SNCA","SLC39A6","SLC39A10","GRIN2B"],"APP":["PRNP","CLU","APOE","LRP1","BACE1","TREM2","MAPT","SLC31A1","MT3"],"ABETA42":["PRNP","CLU","APOE","LRP1","TREM2","MAPT","SNCA","MT3","SLC31A1"],"MAPT":["SNCA","APP","PRNP","CLU","BIN1","LRP1"],"SNCA":["MAPT","APP","PRNP","PRKN","LRRK2","ATP13A2","MT3"]}
+    for c in curations.get("complexes", []):
+        a, b = str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper()
+        if a and b:
+            KNOWN_PRIORS.setdefault(a, [])
+            if b not in KNOWN_PRIORS[a]: KNOWN_PRIORS[a].insert(0, b)
+            KNOWN_PRIORS.setdefault(b, [])
+            if a not in KNOWN_PRIORS[b]: KNOWN_PRIORS[b].insert(0, a)
     c_pa, c_pb = st.columns(2)
     with c_pa: pa = st.selectbox("[BETA] Step 1 · Protein A", ALL_GENES, index=ALL_GENES.index("PRNP") if "PRNP" in ALL_GENES else 0)
     priors = KNOWN_PRIORS.get(pa.upper(), ["ABETA42", "APP", "PRNP", "CLU", "MAPT"])
     with c_pb: pb = st.selectbox("[BETA] Step 2 · Protein B (AI-Prioritized)", priors + [g for g in ALL_GENES if g not in priors], index=0)
-    st.caption("AI-Suggested Compatible Partners for `" + pa + "`: **" + ", ".join(priors[:6]) + "**")
+    st.caption("AI-Suggested & Confirmed Partners for `" + pa + "`: **" + ", ".join(priors[:6]) + "**")
     thr_b = st.slider("[BETA] Minimum Per-Residue Confidence (%)", 45, 90, 65, 5)
     if st.button("Run Beta Bridge Screen"):
         rA, rB = fetch_uniprot_full(pa), fetch_uniprot_full(pb)
@@ -665,6 +720,172 @@ with tab4:
             with cA: st.markdown(f"**{rA[0]} Ligands**"); st.markdown(hA, unsafe_allow_html=True)
             with cB: st.markdown(f"**{rB[0]} Ligands**"); st.markdown(hB, unsafe_allow_html=True)
             if pairs: st.dataframe(pd.DataFrame(pairs).sort_values("Bridge_Confidence (%)", ascending=False).head(25), use_container_width=True, hide_index=True)
+
+# ==============================================================================
+# TAB 5: LIVING DATABASE — CONFIRM PREDICTIONS, ADD COMPLEXES, AUTO-SYNC NDDs
+# ==============================================================================
+with tab5:
+    st.markdown("### ◆ Living Database: Confirm Predictions & Log New Discoveries")
+    st.caption("Entries approved with your Lab Admin PIN go **live immediately** across Page 1, Explorer, and Complex Bridge. Submissions without a PIN enter the Pending Review queue.")
+
+    admin_pin_secret = get_secret("ADMIN_PIN")
+    entered_pin = st.text_input("Lab Curator Admin PIN (optional — leave blank to submit to Pending Review)", type="password")
+    is_admin = bool(admin_pin_secret and entered_pin == admin_pin_secret)
+    if entered_pin and not is_admin:
+        st.error("PIN does not match ADMIN_PIN in Streamlit Secrets.")
+    elif is_admin:
+        st.success("🔓 Lab Curator Mode Active — submissions publish directly to GitHub!")
+
+    sub_t1, sub_t2, sub_t3 = st.tabs(["Confirm / Add Protein Metal Site", "Log New Metal-Bridged Complex", "Review Queue & Auto-Sync NDDs"])
+
+    with sub_t1:
+        with st.form("form_site"):
+            sc1, sc2, sc3 = st.columns(3)
+            with sc1: s_gene = st.text_input("Protein / Gene Symbol*", placeholder="e.g. CLU, CACNA1A, NOX4")
+            with sc2: s_dis  = st.text_input("Disease(s)*", placeholder="e.g. AD, PD")
+            with sc3: s_met  = st.selectbox("Confirmed Metal*", ["Cu2+", "Cu+", "Zn2+", "Fe2+/Fe3+", "Mn2+", "Mg2+", "Ca2+"])
+            sc4, sc5 = st.columns(2)
+            with sc4: s_reg = st.text_input("Region / Domain", placeholder="e.g. 205-261 or C-term IDR")
+            with sc5: s_lig = st.text_input("Coordinating Residues & Donors*", placeholder="e.g. H205, H213, H217, D220")
+            s_mech = st.text_input("Geometry / Mechanism", placeholder="e.g. 3N1O sq.planar; competes with Abeta for Cu2+")
+            sc6, sc7, sc8 = st.columns(3)
+            with sc6: s_meth = st.selectbox("Experimental Method*", ["Pulsed EPR (ESEEM/DEER)", "CW-EPR", "NMR", "X-ray / Cryo-EM", "Native MS", "ITC / UV-Vis", "Other"])
+            with sc7: s_ref  = st.text_input("DOI / PMID / Lab Notebook Ref", placeholder="e.g. 10.1016/j.jbc.2025...")
+            with sc8: s_who  = st.text_input("Researcher / Lab", placeholder="e.g. Millhauser Lab")
+            submit_site = st.form_submit_button("Submit Confirmed Metal Site", type="primary")
+
+        if submit_site:
+            if not s_gene.strip() or not s_lig.strip():
+                st.warning("Please fill in at least Gene Symbol and Coordinating Residues.")
+            else:
+                entry = {
+                    "type": "site",
+                    "gene": s_gene.strip().upper(),
+                    "diseases": s_dis.strip() or "NDD",
+                    "metal": s_met,
+                    "region": s_reg.strip() or "Curated Site",
+                    "ligands": s_lig.strip(),
+                    "mechanism": s_mech.strip() or "Experimentally confirmed metal binding",
+                    "method": s_meth,
+                    "reference": s_ref.strip() or "Lab submission",
+                    "submitted_by": s_who.strip() or "Researcher",
+                    "date": datetime.date.today().isoformat()
+                }
+                if is_admin:
+                    curations["sites"].append(entry)
+                    ok, msg = save_curations_to_github(curations, f"Confirm metal site: {entry['gene']} ({entry['metal']})")
+                    st.success(f"Published `{entry['gene']}` ({entry['metal']})! {msg}")
+                else:
+                    curations["pending"].append(entry)
+                    ok, msg = save_curations_to_github(curations, f"Pending site submission: {entry['gene']}")
+                    st.info(f"Submitted `{entry['gene']}` to Pending Review Queue! {msg}")
+
+    with sub_t2:
+        with st.form("form_complex"):
+            cc1, cc2, cc3 = st.columns(3)
+            with cc1: c_a = st.text_input("Protein A*", placeholder="e.g. PRNP")
+            with cc2: c_b = st.text_input("Protein B*", placeholder="e.g. CLU or ABETA42")
+            with cc3: c_m = st.selectbox("Bridging Metal*", ["Cu2+", "Cu+", "Zn2+", "Fe2+/Fe3+", "Mn2+"])
+            c_dis  = st.text_input("Disease(s)", placeholder="e.g. AD, Prion")
+            c_ligs = st.text_input("Shared Coordinating Ligands*", placeholder="e.g. PrP His96/111 <-> CLU His205/213")
+            c_mech = st.text_input("Mechanism / Effect", placeholder="e.g. Metal-bridged ternary complex")
+            cc4, cc5, cc6 = st.columns(3)
+            with cc4: c_meth = st.selectbox("Method*", ["Mixed-Isotope ESEEM / DEER", "NMR", "Cryo-EM / X-ray", "Native MS / FRET", "Other"])
+            with cc5: c_ref  = st.text_input("DOI / Reference")
+            with cc6: c_who  = st.text_input("Researcher / Lab ", placeholder="e.g. Millhauser Lab")
+            submit_cplx = st.form_submit_button("Submit Metal-Bridged Complex", type="primary")
+
+        if submit_cplx:
+            if not c_a.strip() or not c_b.strip() or not c_ligs.strip():
+                st.warning("Please fill in Protein A, Protein B, and Shared Ligands.")
+            else:
+                entry = {
+                    "type": "complex",
+                    "protein_a": c_a.strip().upper(),
+                    "protein_b": c_b.strip().upper(),
+                    "metal": c_m,
+                    "diseases": c_dis.strip() or "NDD",
+                    "shared_ligands": c_ligs.strip(),
+                    "mechanism": c_mech.strip() or "Metal-bridged NDD complex",
+                    "method": c_meth,
+                    "reference": c_ref.strip() or "Lab submission",
+                    "submitted_by": c_who.strip() or "Researcher",
+                    "date": datetime.date.today().isoformat()
+                }
+                if is_admin:
+                    curations["complexes"].append(entry)
+                    ok, msg = save_curations_to_github(curations, f"Confirm complex: {entry['protein_a']}-{entry['metal']}-{entry['protein_b']}")
+                    st.success(f"Published `{entry['protein_a']} – {entry['metal']} – {entry['protein_b']}`! {msg}")
+                else:
+                    curations["pending"].append(entry)
+                    ok, msg = save_curations_to_github(curations, f"Pending complex submission: {entry['protein_a']}-{entry['protein_b']}")
+                    st.info("Submitted complex to Pending Review Queue! " + msg)
+
+    with sub_t3:
+        st.markdown("#### 1. Pending Community Submissions")
+        pending_list = curations.get("pending", [])
+        if not pending_list:
+            st.caption("No pending submissions waiting for review.")
+        else:
+            st.dataframe(pd.DataFrame(pending_list), use_container_width=True, hide_index=True)
+            if is_admin:
+                idx_sel = st.number_input("Submission row index to review (0-based):", min_value=0, max_value=len(pending_list)-1, step=1)
+                ac1, ac2 = st.columns(2)
+                if ac1.button("✅ Approve & Publish Selected"):
+                    item = pending_list.pop(int(idx_sel))
+                    if item.get("type") == "complex": curations["complexes"].append(item)
+                    else: curations["sites"].append(item)
+                    ok, msg = save_curations_to_github(curations, "Approve community submission")
+                    st.success(msg); st.rerun()
+                if ac2.button("🗑️ Reject & Delete Selected"):
+                    pending_list.pop(int(idx_sel))
+                    ok, msg = save_curations_to_github(curations, "Remove rejected pending submission")
+                    st.warning("Removed. " + msg); st.rerun()
+            else:
+                st.caption("Enter your Lab Curator Admin PIN above to approve or reject pending items.")
+
+        st.markdown("---")
+        st.markdown("#### 2. Auto-Discover Newly Published NDD Genes (Open Targets + UniProt + v4.1 AI)")
+        st.caption("Checks Open Targets live for any newly associated high-confidence NDD genes (score >= 0.50) not yet in NEUROMETAL, runs v4.1 AI prediction on them, and adds them automatically.")
+        if st.button("🔄 Scan Open Targets for Newly Added NDD Genes"):
+            if not is_admin:
+                st.warning("Enter your Lab Curator Admin PIN above to permanently commit newly discovered NDD genes.")
+            else:
+                with st.spinner("Scanning Open Targets & predicting new NDD metal pockets..."):
+                    OT_URL = "https://api.platform.opentargets.org/api/v4/graphql"
+                    new_genes = {}
+                    for d_name, tag in [("Alzheimer disease","AD"),("Parkinson disease","PD"),("amyotrophic lateral sclerosis","ALS"),("frontotemporal dementia","FTD"),("Huntington disease","HD"),("prion disease","Prion"),("neurodegeneration with brain iron accumulation","NBIA")]:
+                        try:
+                            hits = requests.post(OT_URL, json={"query":"""query($q:String!){search(queryString:$q,entityNames:["disease"],page:{index:0,size:1}){hits{id}}}""","variables":{"q":d_name}}, timeout=15).json().get("data",{}).get("search",{}).get("hits",[])
+                            if not hits: continue
+                            rows_ot = (requests.post(OT_URL, json={"query":"""query($id:String!){disease(efoId:$id){associatedTargets(page:{size:200,index:0}){rows{target{approvedSymbol} score}}}}""","variables":{"id":hits[0]["id"]}}, timeout=20).json().get("data",{}).get("disease") or {}).get("associatedTargets",{}).get("rows",[])
+                            for row in rows_ot:
+                                sym = row["target"]["approvedSymbol"].upper()
+                                if row["score"] >= 0.50 and sym not in GENE_TO_DISEASES:
+                                    new_genes.setdefault(sym, set()).add(tag)
+                        except Exception: pass
+                    added_pockets = []
+                    for sym, dset in list(new_genes.items())[:25]:
+                        rg, pn, acc, seq, u_sites, comp, disulf = fetch_uniprot_full(sym)
+                        if not seq: continue
+                        bp = predict_sequence_probs(seq, disulf)
+                        _, fl = render_highlighted_html(seq, bp, 0.70)
+                        for pk in cluster_pockets(fl):
+                            if pk["Ligands_Found"] >= 3:
+                                added_pockets.append({
+                                    "Gene": rg, "UniProt": acc, "Status": "Unstudied_Target",
+                                    "Diseases": ",".join(sorted(dset)), "Compartment": comp,
+                                    "Pred_Metal": pk["Pred_Metal"], "AI_Confidence (%)": pk["AI_Confidence (%)"],
+                                    "Confidence_Tier": pk["Confidence_Tier"], "Ligands_Found": pk["Ligands_Found"],
+                                    "Range": pk["Range"], "Donor_Geometry": pk["Donor_Geometry"],
+                                    "Coordinating_Residues": pk["Coordinating_Residues"]
+                                })
+                    if added_pockets:
+                        curations["auto_pockets"].extend(added_pockets)
+                        ok, msg = save_curations_to_github(curations, f"Auto-sync {len(added_pockets)} new NDD pockets from Open Targets")
+                        st.success(f"Discovered {len(new_genes)} new NDD gene(s) and added {len(added_pockets)} predicted pocket(s)! {msg}")
+                    else:
+                        st.info("Database is already up-to-date—no new high-confidence NDD genes (>= 0.50) found outside current atlas.")
 
 st.markdown("""
 <div class="nm-footer">
