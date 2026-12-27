@@ -32,14 +32,14 @@ h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 .nm-eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; letter-spacing: 0.16em; text-transform: uppercase; color: #38BDF8; margin-bottom: 8px; }
 .nm-headline { font-family: 'Space Grotesk', sans-serif; font-size: 2.55rem; font-weight: 700; line-height: 1.12; letter-spacing: -0.02em; background: linear-gradient(180deg, #FFFFFF 0%, #94A3B8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin: 0 0 10px 0; }
 .nm-sub { font-size: 1.0rem; color: #94A3B8; max-width: 780px; line-height: 1.55; margin-bottom: 20px; }
-.nm-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; margin-bottom: 24px; overflow: hidden; }
+.nm-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; margin-bottom: 14px; overflow: hidden; }
 .nm-stat { padding: 14px 18px; border-right: 1px solid rgba(255, 255, 255, 0.07); }
 .nm-stat:last-child { border-right: none; }
 .nm-stat-val { font-family: 'Space Grotesk', sans-serif; font-size: 1.25rem; font-weight: 600; color: #F8FAFC; }
-.nm-stat-lbl { font-family: 'JetBrains Mono', monospace; font-size: 0.70rem; color: #64748B; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 3px; }
+.nm-stat-lbl { font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; color: #64748B; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 3px; }
 .nm-card { background: rgba(13, 18, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 12px; padding: 18px 22px; margin: 12px 0 16px 0; }
 .nm-card-title { font-family: 'Space Grotesk', sans-serif; font-size: 1.35rem; font-weight: 600; color: #F8FAFC; margin-bottom: 6px; }
-.nm-card-meta { font-family: 'JetBrains Mono', monospace; font-size: 0.80rem; color: #94A3B8; line-height: 1.6; }
+.nm-card-meta { font-family: 'JetBrains Mono', monospace; font-size: 0.80rem; color: #94A3B8; line-height: 1.65; }
 .nm-sci-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 16px 0 22px 0; }
 .nm-sci-card { background: rgba(13, 18, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.09); border-top: 2px solid #38BDF8; border-radius: 12px; padding: 18px 20px; }
 .nm-sci-num { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; color: #38BDF8; letter-spacing: 0.12em; margin-bottom: 6px; }
@@ -59,7 +59,7 @@ h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 </style>
 """, unsafe_allow_html=True)
 
-HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.6"}
+HEADERS = {"User-Agent": "NEUROMETAL-Platform/5.0"}
 COORD_AAS = set("HCDEMYN")
 METALS = ["Cu", "Zn", "Fe", "Mn", "Mg", "Ca"]
 ION_STYLE = {
@@ -74,12 +74,82 @@ METAL_HEX = {"Cu": "#F59E0B", "Zn": "#38BDF8", "Fe": "#EF4444", "Mn": "#A855F7",
 AA3_MAP = {"H":"HIS","C":"CYS","D":"ASP","E":"GLU","M":"MET","Y":"TYR","N":"ASN","A":"ALA"}
 AA1_MAP = {"HIS":"H","CYS":"C","ASP":"D","GLU":"E","MET":"M","TYR":"Y","ASN":"N","ALA":"A","His":"H","Cys":"C","Asp":"D","Glu":"E","Met":"M","Tyr":"Y","Asn":"N","Ala":"A"}
 
+# Ions invisible to standard CW/pulsed EPR (d10 / d0 diamagnetic)
+EPR_SILENT_IONS = {"Cu+", "Zn2+", "Mg2+", "Ca2+"}
+
+# Known canonical metal-binding families / textbook enzymes so they aren't mislabeled "Unstudied"
+CANONICAL_FAMILY_MAP = {
+    "CDK2": "Canonical Kinase (Mg2+-ATP DFG site)",
+    "CDK5": "Canonical Kinase (Mg2+-ATP DFG site)",
+    "CDK12": "Canonical Kinase (Mg2+-ATP DFG site)",
+    "PINK1": "Canonical Kinase (Mg2+-ATP DFG site)",
+    "GSK3B": "Canonical Kinase (Mg2+-ATP DFG site)",
+    "AURKB": "Canonical Kinase (Mg2+-ATP DFG site)",
+    "BMP2K": "Canonical Kinase + Poly-His IDR",
+    "CLK2": "Canonical Kinase + His/Asp N-term IDR",
+    "CLK3": "Canonical Kinase + His/Asp N-term IDR",
+    "PIKFYVE": "Canonical FYVE Zn-Finger + Lipid Kinase",
+    "PI4KB": "Canonical Lipid Kinase (Mg2+/Mn2+)",
+    "CAPNS1": "Canonical EF-hand Ca2+ (Calpain)",
+    "CALR": "Canonical ER Ca2+ Chaperone (Calreticulin)",
+    "CANX": "Canonical ER Ca2+ Chaperone (Calnexin)",
+    "PDE9A": "Canonical Phosphodiesterase (Zn2+/Mg2+ catalytic)",
+    "UNC13A": "Canonical C1-Domain Zn-Finger",
+    "DGKQ": "Canonical C1-Domain Zn-Finger",
+    "SHARPIN": "Canonical NZF Zn-Finger",
+    "MTMR3": "Canonical FYVE Zn-Finger",
+    "JAZF1": "Canonical C2H2 Zn-Finger",
+    "PRDM9": "Canonical C2H2 Zn-Finger",
+    "HINFP": "Canonical C2H2 Zn-Finger",
+    "VEZF1": "Canonical C2H2 Zn-Finger",
+    "GLIS3": "Canonical C2H2 Zn-Finger",
+    "ZFHX3": "Canonical C2H2 Zn-Finger",
+    "PPARG": "Canonical Nuclear Receptor Cys4 Zn-Finger",
+    "ESR1": "Canonical Nuclear Receptor Cys4 Zn-Finger",
+    "NR3C1": "Canonical Nuclear Receptor Cys4 Zn-Finger",
+    "SLC39A4": "Canonical ZIP Zn2+ Transporter (ZIP4)",
+    "SLC39A6": "Canonical ZIP Zn2+ Transporter (ZIP6; PrP ancestor)",
+    "SLC39A8": "Canonical ZIP Zn2+/Mn2+/Fe2+ Transporter (ZIP8)",
+    "SLC39A10": "Canonical ZIP Zn2+ Transporter (ZIP10; PrP ancestor)",
+    "SLC39A14": "Canonical ZIP Zn2+/Mn2+/Fe2+ Transporter (ZIP14)",
+    "NOX4": "Canonical Bis-Heme Oxidase (Fe-heme)",
+    "ELOVL7": "Canonical Di-Iron Elongase (HxxHH box)",
+    "FADS2": "Canonical Di-Iron Desaturase (HxxHH box)",
+    "SCD": "Canonical Di-Iron Desaturase (HxxHH box)",
+    "QPCT": "Canonical Catalytic Zn2+ Glutaminyl Cyclase",
+    "ADAM10": "Canonical Zn2+ Metalloprotease",
+    "ACE": "Canonical Zn2+ Metalloprotease",
+    "NDUFS6": "Canonical Complex I Zn-Subunit",
+    "UQCRC1": "Canonical Complex III Metallopeptidase Core",
+    "COASY": "Canonical CoA Synthase (Mg2+-ATP)",
+    "MCCC1": "Canonical Biotin Carboxylase (Mg2+/Mn2+-ATP)",
+    "DLD": "Canonical Dihydrolipoamide Dehydrogenase",
+    "ABCA1": "Canonical ABC Transporter (Mg2+-ATP Walker)",
+    "ABCA7": "Canonical ABC Transporter (Mg2+-ATP Walker)",
+    "SCN8A": "Canonical Voltage-Gated Na+ Channel",
+    "SCN4A": "Canonical Voltage-Gated Na+ Channel",
+}
+
 GH_REPO_FULL = "mwest712/NEUROMETAL"
 CURATION_FILE = "confirmed_curations.json"
 
 def get_secret(key, default=""):
     try: return str(st.secrets.get(key, default))
     except Exception: return default
+
+def normalize_metal_label(raw):
+    t = str(raw).strip()
+    tl = t.lower()
+    if "cu(2+)" in tl or "cu2+" in tl or tl == "cu": return "Cu2+"
+    if "cu(+)" in tl or "cu+" in tl: return "Cu+"
+    if "zn(2+)" in tl or "zn2+" in tl or tl == "zn": return "Zn2+"
+    if "fe(3+)" in tl or "fe3+" in tl: return "Fe3+"
+    if "fe(2+)" in tl or "fe2+" in tl: return "Fe2+"
+    if tl in ("fe", "iron", "heme"): return "Fe2+/3+"
+    if "mn(2+)" in tl or "mn2+" in tl or tl == "mn": return "Mn2+"
+    if "mg(2+)" in tl or "mg2+" in tl or tl == "mg": return "Mg2+"
+    if "ca(2+)" in tl or "ca2+" in tl or tl == "ca": return "Ca2+"
+    return t
 
 class Stage1Detector(nn.Module):
     def __init__(self, dim=480):
@@ -107,7 +177,7 @@ def load_models():
 
 @st.cache_data(ttl=60)
 def load_curations():
-    default = {"sites": [], "complexes": [], "pending": [], "auto_pockets": []}
+    default = {"sites": [], "complexes": [], "pending": [], "auto_pockets": [], "audit_log": []}
     tok = get_secret("GH_TOKEN")
     if tok:
         try:
@@ -126,7 +196,13 @@ def load_curations():
         except Exception: pass
     return default
 
-def save_curations_to_github(data, commit_msg="Update confirmed NDD metal curations"):
+def save_curations_to_github(data, commit_msg="Update confirmed NDD metal curations", actor="System", action="Update"):
+    data.setdefault("audit_log", []).append({
+        "timestamp_utc": datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+        "action": action,
+        "actor": actor,
+        "summary": commit_msg
+    })
     with open(CURATION_FILE, "w") as f: json.dump(data, f, indent=2)
     tok = get_secret("GH_TOKEN")
     if not tok:
@@ -140,17 +216,32 @@ def save_curations_to_github(data, commit_msg="Update confirmed NDD metal curati
         if r_get.status_code == 200: payload["sha"] = r_get.json()["sha"]
         r_put = requests.put(url, headers=hdrs, json=payload, timeout=20)
         load_curations.clear()
-        if r_put.status_code in (200, 201): return True, "Permanently saved to GitHub and live across NEUROMETAL!"
+        if r_put.status_code in (200, 201): return True, "Permanently saved to GitHub & logged in Audit Trail!"
         return False, f"GitHub save error ({r_put.status_code}): {r_put.text[:150]}"
     except Exception as ex:
         load_curations.clear()
         return False, f"Network error saving to GitHub: {ex}"
+
+def strip_per_res_ion_tags(res_str):
+    # Cleans H360(Fe), D362(Mg) -> H360, D362 so rows don't show contradictory ions
+    return re.sub(r"\((?:Cu|Zn|Fe|Mn|Mg|Ca)\)", "", str(res_str))
 
 @st.cache_data
 def load_base_atlas():
     df = pd.read_csv("ndd_atlas_v4_1.csv").drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
     df.loc[df["Gene"].isin(["SLC6A2", "SLC6A3"]), "Diseases"] = "PD"
     df.loc[df["Gene"] == "SLC6A4", "Diseases"] = "AD,PD"
+    df["Coordinating_Residues"] = df["Coordinating_Residues"].apply(strip_per_res_ion_tags)
+    # Reclassify misleading "Unstudied_Target" label honestly
+    def refine_status(row):
+        g = str(row["Gene"]).upper()
+        if row["Status"] == "Known_Metal_Protein":
+            return "Annotated_UniProt_Training"
+        if g in CANONICAL_FAMILY_MAP or g.startswith(("ZNF","ZKSCAN","ZSCAN","ZBTB")):
+            return "Canonical_Metal_Family"
+        return "Uncurated_AI_Candidate"
+    df["Status"] = df.apply(refine_status, axis=1)
+    df["Family_CrossCheck"] = df["Gene"].str.upper().map(CANONICAL_FAMILY_MAP).fillna("No textbook family override")
     return df
 
 device, tokenizer, esm, m1_model, m2_model = load_models()
@@ -158,13 +249,18 @@ curations = load_curations()
 base_atlas_df = load_base_atlas()
 
 if curations.get("auto_pockets"):
-    atlas_df = pd.concat([base_atlas_df, pd.DataFrame(curations["auto_pockets"])], ignore_index=True).drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
+    auto_df = pd.DataFrame(curations["auto_pockets"])
+    if "Status" in auto_df.columns:
+        auto_df["Status"] = auto_df["Status"].replace({"Unstudied_Target": "Uncurated_AI_Candidate"})
+    if "Family_CrossCheck" not in auto_df.columns:
+        auto_df["Family_CrossCheck"] = "Auto-synced Open Targets"
+    atlas_df = pd.concat([base_atlas_df, auto_df], ignore_index=True).drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
 else:
     atlas_df = base_atlas_df.copy()
 
 confirmed_genes_set = {str(s.get("gene", "")).upper() for s in curations.get("sites", [])}
 if confirmed_genes_set:
-    atlas_df.loc[atlas_df["Gene"].str.upper().isin(confirmed_genes_set), "Status"] = "Confirmed_Community_Lab"
+    atlas_df.loc[atlas_df["Gene"].str.upper().isin(confirmed_genes_set), "Status"] = "Confirmed_Curated"
 
 def get_tier(pct):
     if pct >= 85.0: return "🟢 High (>=85%)"
@@ -180,15 +276,17 @@ def classify_donor_geometry(aas):
     if o_c >= 3 and h_c <= 1: return "Carboxylate-rich (Fe/Mn/Mg/Ca)"
     return "Mixed-Donor Pocket"
 
-def parse_ligands_for_3d(ligand_str, seq=""):
+# 3D Visualizer helpers
+def parse_ligands_for_3d(ligand_str, seq="", offset=1):
     parsed = []
-    for m in re.finditer(r"\b(His|Cys|Asp|Glu|Met|Tyr|Asn|Ala|[HCDEMYNA])(\d+)", ligand_str):
-        aa1 = AA1_MAP.get(m.group(1), m.group(1))
-        num = int(m.group(2))
+    # Match ATCUN N-term or residue labels like His6, H6, Asp1, etc.
+    for m in re.finditer(r"\b(His|Cys|Asp|Glu|Met|Tyr|Asn|Ala|Phe|Arg|[A-Z])(\d+)", ligand_str):
+        aa_tok, num = m.group(1), int(m.group(2))
+        aa1 = AA1_MAP.get(aa_tok, aa_tok if len(aa_tok)==1 else "A")
         if not any(x[1] == num for x in parsed): parsed.append((aa1, num))
     if not parsed and seq:
         for i, ch in enumerate(seq):
-            if ch in ("H", "C"): parsed.append((ch, i + 1))
+            if ch in ("H", "C"): parsed.append((ch, i + offset))
             if len(parsed) >= 4: break
     return parsed[:6]
 
@@ -203,7 +301,7 @@ def build_generative_complex_pdb(metal_sym, ligands):
     if n == 0: return "", [], "No ligands"
     if n == 2: dirs, geom_name = [np.array([1,0,0.]), np.array([-1,0,0.])], "Linear (2-Coord)"
     elif n == 3: dirs, geom_name = [np.array([1,0,0.]), np.array([-0.5,0.866,0.]), np.array([-0.5,-0.866,0.])], "Trigonal Planar (3-Coord)"
-    elif n == 4 and metal_sym == "Cu": dirs, geom_name = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.])], "Square Planar / 3N1O (Cu2+)"
+    elif n == 4 and metal_sym == "Cu": dirs, geom_name = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.])], "Square Planar / 4N or 3N1O (Cu2+)"
     elif n == 4:
         s3 = 1.0 / math.sqrt(3.0)
         dirs, geom_name = [np.array([s3,s3,s3]), np.array([s3,-s3,-s3]), np.array([-s3,s3,-s3]), np.array([-s3,-s3,s3])], "Tetrahedral (4-Coord)"
@@ -217,7 +315,7 @@ def build_generative_complex_pdb(metal_sym, ligands):
         atom_id += 1
     for (aa1, rnum), u_raw in zip(ligands, dirs):
         u, v, w = basis_from_dir(u_raw)
-        res3 = AA3_MAP.get(aa1, "HIS")
+        res3 = AA3_MAP.get(aa1, "ALA")
         p_don = u * (2.28 if aa1 in ("C", "M") else 2.04)
         donor_coords.append((p_don, f"{aa1}{rnum}"))
         if aa1 == "H":
@@ -234,8 +332,9 @@ def build_generative_complex_pdb(metal_sym, ligands):
             sd = p_don; ce = sd + 1.80*(0.3*u + 0.95*v); cg = sd + 1.80*(0.85*u - 0.52*v); cb = cg + 1.52*u; ca = cb + 1.52*(0.85*u + 0.52*w)
             for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("SD",sd,"S"),("CE",ce,"C")]: add_atom(nm, res3, "A", rnum, pt, el)
         else:
-            oh = p_don; cz = oh + 1.38*u; ce1 = cz + 1.39*(0.5*u + 0.86*v); ce2 = cz + 1.39*(0.5*u - 0.86*v); cd1 = ce1 + 1.39*u; cd2 = ce2 + 1.39*u; cg = cd1 + 1.39*(0.5*u - 0.86*v); cb = cg + 1.51*u; ca = cb + 1.52*(0.85*u + 0.52*w)
-            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("CD1",cd1,"C"),("CD2",cd2,"C"),("CE1",ce1,"C"),("CE2",ce2,"C"),("CZ",cz,"C"),("OH",oh,"O")]: add_atom(nm, res3, "A", rnum, pt, el)
+            # Backbone amine / amide nitrogen placeholder (e.g. ATCUN N-term / amide)
+            n_at = p_don; ca = n_at + 1.46*u; c_at = ca + 1.52*(0.7*u + 0.7*v)
+            for nm, pt, el in [("N",n_at,"N"),("CA",ca,"C"),("C",c_at,"C")]: add_atom(nm, res3, "A", rnum, pt, el)
     m_elem = metal_sym.upper()
     lines.append(f"HETATM{atom_id:5d} {m_elem:<4s} {m_elem:3s} M 999    {0.0:8.3f}{0.0:8.3f}{0.0:8.3f}  1.00 99.00          {m_elem:>2s}")
     return "\n".join(lines), donor_coords, geom_name
@@ -302,48 +401,49 @@ def render_3d_py3dmol(pdb_str, metal_sym, donor_coords, mode="complex", res_nums
         else: view.zoomTo()
     components.html(view._make_html(), height=455)
 
+# Scientifically audited EPR/NMR/XAS coordination spheres (EPR-silent ions strictly fixed!)
 BASE_CURATED_EPR_DB = {
     "APP": [
-        ("Cu2+ (Abeta Comp. I, pH 6-7)", "Confirmed (EPR/NMR)", "Abeta 1-14 (672-685)", "Asp1 (NH2, COO-), His6 (Ne), His13 or His14 (Ne)", "3N1O distorted sq.planar; redox-active ROS generator"),
+        ("Cu2+ (Abeta Comp. I, pH 6-7)", "Confirmed (EPR/NMR)", "Abeta 1-14 (672-685)", "Asp1 (NH2, COO-), His6 (Ne), His13 or His14 (Ne) [alt. occupancy: His13/14]", "3N1O distorted sq.planar; redox-active ROS generator"),
         ("Cu2+ (Abeta Comp. II, high pH)", "Confirmed (EPR/NMR)", "Abeta 2-14 (673-685)", "His6, His13, His14 + Ala2 carbonyl O", "3N1O sq.planar; pH-dependent equilibrium with Comp. I"),
-        ("Cu+ (Abeta reduced)", "Confirmed (EPR/NMR)", "Abeta 13-14 (684-685)", "His13 (Nd), His14 (Nd)", "Linear 2-coordinate bis-His; dynamic switch drives ROS cycling"),
-        ("Zn2+ (Abeta)", "Confirmed (NMR/XAS)", "Abeta 1-14 (672-685)", "His6, His13, His14 + Asp1/Glu11/Asp7", "Tetrahedral; triggers rapid oligomeric/amorphous precipitation"),
-        ("Cu2+/Cu+ (APP CuBD)", "Confirmed (X-ray/EPR)", "E1 CuBD (147-168)", "His147, His151, Tyr168 + 2 H2O", "5-coord sq.pyramidal; shifts APP away from Abeta"),
+        ("Cu+ (Abeta reduced)", "Confirmed (XAS/NMR)", "Abeta 13-14 (684-685)", "His13 (Nd), His14 (Nd)", "Linear 2-coordinate bis-His (d10, EPR-silent); dynamic switch drives ROS cycling"),
+        ("Zn2+ (Abeta)", "Confirmed (NMR/XAS)", "Abeta 1-14 (672-685)", "His6, His13, His14 + Asp1/Glu11/Asp7", "Tetrahedral (d10, EPR-silent); triggers rapid oligomeric precipitation"),
+        ("Cu2+/Cu+ (APP CuBD)", "Confirmed (X-ray/EPR/XAS)", "E1 CuBD (147-168)", "His147, His151, Tyr168 + 2 H2O", "5-coord sq.pyramidal; shifts APP away from Abeta"),
     ],
     "ABETA42": [
-        ("Cu2+ (Comp. I, pH 6-7)", "Confirmed (EPR/NMR)", "1-14", "Asp1 (NH2, COO-), His6 (Ne), His13, His14", "3N1O distorted sq.planar; redox-active ROS generator"),
-        ("Cu2+ (Comp. II, high pH)", "Confirmed (EPR/NMR)", "2-14", "His6, His13, His14 + Ala2", "3N1O sq.planar; equilibrates with Comp. I"),
-        ("Cu+ (Reduced)", "Confirmed (EPR/NMR)", "13-14", "His13, His14", "Linear 2-coordinate bis-His"),
-        ("Zn2+", "Confirmed (NMR/XAS)", "1-14", "His6, His13, His14, Asp1", "Tetrahedral; drives rapid aggregation"),
+        ("Cu2+ (Comp. I, pH 6-7)", "Confirmed (EPR/NMR)", "1-14", "Asp1 (NH2, COO-), His6 (Ne), His13 or His14 (Ne) [alt. occupancy]", "3N1O distorted sq.planar; redox-active ROS generator"),
+        ("Cu2+ (Comp. II, high pH)", "Confirmed (EPR/NMR)", "2-14", "His6, His13, His14 + Ala2 carbonyl O", "3N1O sq.planar; equilibrates with Comp. I"),
+        ("Cu+ (Reduced)", "Confirmed (XAS/NMR)", "13-14", "His13 (Nd), His14 (Nd)", "Linear 2-coordinate bis-His (d10, EPR-silent)"),
+        ("Zn2+", "Confirmed (NMR/XAS)", "1-14", "His6, His13, His14 + Asp1/Glu11/Asp7", "Tetrahedral (d10, EPR-silent); drives rapid aggregation"),
     ],
     "MAPT": [
-        ("Cu2+ (Tau441 MTBD)", "Confirmed (EPR/NMR)", "R2-R3 (299-330)", "His329, His330, His299", "Axial / sq.planar; accelerates fibril formation"),
-        ("Cu+ (Reduced Tau441)", "Confirmed (XAS/NMR)", "R2-R3 (291-330)", "His299, Cys322, Cys291", "Trigonal 3-coordinate"),
-        ("Zn2+ (Tau441)", "Confirmed (NMR/ITC)", "MTBD + N-term", "His299, His330, Cys322, Asp295", "Tetrahedral; mutating Cys291/Cys322 abolishes Zn toxicity"),
+        ("Cu2+ (Tau441 MTBD)", "Confirmed (EPR/NMR)", "R2-R3 (299-330)", "His329, His330, His299 + O ligand", "Axial / sq.planar; accelerates fibril formation"),
+        ("Cu+ (Reduced Tau441)", "Confirmed (XAS/NMR)", "R2-R3 (291-330)", "His299, Cys322, Cys291", "Trigonal 3-coordinate (d10, EPR-silent)"),
+        ("Zn2+ (Tau441)", "Confirmed (NMR/ITC)", "MTBD + N-term", "His299, His330, Cys322, Asp295 (+ N-term sites)", "Tetrahedral (d10, EPR-silent); mutating Cys291/Cys322 abolishes Zn toxicity"),
     ],
     "SNCA": [
-        ("Cu2+ (Non-acetylated, in vitro)", "Confirmed (EPR/NMR)", "N-term (1-50)", "Met1, Asp2, His50", "2N2O / 3N1O sq.planar; catalyzes ROS & dopamine oxidation"),
-        ("Cu2+ (N-acetylated, in vivo)", "Confirmed (EPR/NMR)", "His50 & C-term", "His50, Asp121", "Met1 blocked in vivo; shifts coordination to His50 / C-term"),
-        ("Cu+ (Reduced)", "Confirmed (NMR/XAS)", "N-term (1-5)", "Met1, Met5", "Redox-inert when membrane-bound"),
-        ("Zn2+", "Confirmed (NMR)", "50, 121-135", "Asp121, Asp135, His50", "Accelerates fibrillation"),
+        ("Cu2+ (Non-acetylated, in vitro)", "Confirmed (EPR/NMR)", "N-term (1-50)", "Met1 (NH2), Asp2 (N-, COO-), His50", "2N2O / 3N1O sq.planar; catalyzes ROS & dopamine oxidation"),
+        ("Cu2+ (N-acetylated, in vivo)", "Confirmed (EPR/NMR)", "His50 & C-term", "His50 (Val49/His50 amides) + C-term Asp121", "Met1 blocked in vivo; shifts coordination to His50 / C-term"),
+        ("Cu+ (Reduced)", "Confirmed (XAS/NMR)", "N-term (1-5)", "Met1, Met5 thioethers", "d10 EPR-silent; redox-inert when membrane-bound"),
+        ("Zn2+", "Confirmed (NMR)", "50, 121-135", "Asp121, Asp135, His50", "d10 EPR-silent; accelerates fibrillation"),
     ],
     "PRNP": [
-        ("Cu2+ (Octarepeat, High Cu)", "Confirmed (EPR/X-ray)", "Octarepeats (60-91)", "His61, His69, His77, His85", "3N1O sq.planar per repeat"),
-        ("Cu2+ (Octarepeat, Low Cu)", "Confirmed (EPR)", "Octarepeats (60-91)", "His61, His69, His77, His85", "4N sq.planar; high-affinity redox-silent copper buffer"),
-        ("Cu2+ (Non-OR & Cis-Site)", "Confirmed (ESEEM/DEER)", "96, 111 & C-term 177", "His96, His111, His177", "Long-range cis-tether suppresses PrP neurotoxicity"),
-        ("Zn2+", "Confirmed (EPR/NMR)", "Octarepeats", "His61, His69, His77, His85", "Drives cis-compaction & LRP1-mediated endocytosis"),
+        ("Cu2+ (Octarepeat, High Cu)", "Confirmed (EPR/X-ray)", "Octarepeats (60-91)", "His61/69/77/85 + 2 Gly backbone amides (N-) + Gly-CO", "3N1O sq.planar per octarepeat"),
+        ("Cu2+ (Octarepeat, Low Cu)", "Confirmed (EPR)", "Octarepeats (60-91)", "His61, His69, His77, His85 (4x imidazole)", "4N sq.planar; high-affinity redox-silent copper buffer"),
+        ("Cu2+ (Non-OR & Cis-Site)", "Confirmed (ESEEM/DEER)", "96, 111 & C-term 177", "His96, His111 + N-term His + C-term His177 (human P04156; His176 in mouse)", "Long-range cis-tether suppresses PrP neurotoxicity"),
+        ("Zn2+", "Confirmed (NMR/ITC; Cu2+-competition EPR)", "Octarepeats (60-91)", "His61, His69, His77, His85 imidazoles", "d10 EPR-silent; drives cis-compaction & LRP1 endocytosis"),
     ],
     "SOD1": [
-        ("Cu2+/Cu+ (Catalytic)", "Confirmed (X-ray)", "Active Site", "His46, His48, His63, His120", "Superoxide disproportionation"),
-        ("Zn2+ (Structural)", "Confirmed (X-ray)", "Zn Loop", "His63, His71, His80, Asp83", "Tetrahedral; loss destabilizes ALS mutants"),
-        ("Cu (ALS Mutant Aberrant)", "Confirmed (MS/EPR)", "Dimer Interface", "Cys111", "Aberrant thiol coordination & disulfide oligomerization"),
+        ("Cu2+/Cu+ (Catalytic)", "Confirmed (X-ray/EPR)", "Active Site", "His46, His48, His63, His120", "Superoxide disproportionation (Cu2+ EPR-active; Cu+ d10)"),
+        ("Zn2+ (Structural)", "Confirmed (X-ray/NMR)", "Zn Loop", "His63, His71, His80, Asp83", "Tetrahedral (d10, EPR-silent); loss destabilizes ALS mutants"),
+        ("Cu (ALS Mutant Aberrant)", "Confirmed (MS/EPR)", "Dimer Interface", "Exposed Cys111", "Aberrant thiol coordination & disulfide oligomerization"),
     ],
-    "HTT": [("Cu2+ -> Cu+ (N171/Exon-1)", "Confirmed (TIMS-MS/EPR)", "N-term (1-171)", "His82, His98, Met8", "Cys stabilizes Cu+ & drives Cu-induced oligomerization")],
+    "HTT": [("Cu2+ / Cu+ (N171/Exon-1)", "Confirmed (TIMS-MS/EPR/XAS)", "N-term (1-171)", "His82, His98 (Cu2+); Met8 + N-term Cys (Cu+)", "Cys stabilizes Cu+ & drives Cu-induced oligomerization")],
     "TARDBP": [("Cu2+ / Zn2+ (RRM1 & RRM2)", "Confirmed (NMR/MS)", "166-175 & RRM2", "His166, Met167, Cys173, Cys175", "Cu2+ drives C173-175 disulfide misfolding; Zn2+ aggregates RRM2")],
-    "FUS": [("Zn2+", "Confirmed (NMR)", "RanBP2 ZnF (422-453)", "Cys428, Cys433, Cys444, Cys447", "Tetrahedral Cys4 zinc finger")],
-    "PRKN": [("Zn2+", "Confirmed (X-ray)", "RING0/IBR/RING1/2", "Cys150, Cys166, Cys169, Cys182", "Oxidative/NO stress strips Zn2+ and unfolds Parkin")],
-    "SLC31A1": [("Cu2+ -> Cu+ (CTR1)", "Confirmed (EPR/X-ray)", "N-term (1-14) & TM", "Met1, Asp2, His3, His5, His6, Met7", "Reduces & imports Cu+")],
-    "MT3": [("Zn2+, Cu+", "Confirmed (NMR/MS)", "Alpha & Beta domains", "Cys6, Cys8, Cys14, Cys16, Cys20, Cys22", "Swaps Cu safely with Abeta and alpha-synuclein")],
+    "FUS": [("Zn2+", "Confirmed (NMR)", "RanBP2 ZnF (422-453)", "Cys428, Cys433, Cys444, Cys447", "Tetrahedral Cys4 zinc finger (d10, EPR-silent)")],
+    "PRKN": [("Zn2+", "Confirmed (X-ray/NMR)", "RING0/IBR/RING1/2", "Cys150, Cys166, Cys169, Cys182", "8 structural Zn2+ ions (d10); oxidative stress unfolds Parkin")],
+    "SLC31A1": [("Cu2+ -> Cu+ (CTR1)", "Confirmed (EPR/XAS/X-ray)", "N-term (1-14) & TM", "Met1, Asp2, His3, His5, His6, Met7", "Reduces & imports Cu+")],
+    "MT3": [("Zn2+, Cu+", "Confirmed (NMR/MS/XAS)", "Alpha & Beta domains", "Cys6, Cys8, Cys14, Cys16, Cys20, Cys22", "20 Cys thiolates (d10); swaps Cu safely with Abeta")],
 }
 
 CURATED_EPR_DB = {k: list(v) for k, v in BASE_CURATED_EPR_DB.items()}
@@ -351,7 +451,7 @@ for s in curations.get("sites", []):
     g = str(s.get("gene", "")).strip().upper()
     if g:
         CURATED_EPR_DB.setdefault(g, []).append((
-            s.get("metal", "Metal"),
+            normalize_metal_label(s.get("metal", "Metal")),
             f"Confirmed ({s.get('method', 'Lab')}, {s.get('submitted_by', 'Curated')})",
             s.get("region", "Custom"),
             s.get("ligands", ""),
@@ -392,7 +492,7 @@ def fetch_uniprot_full(gene_or_acc):
     sym = (gene_or_acc or "").strip().split()[0].upper()
     if sym in SEQ_CACHE:
         pn, acc, seq = SEQ_CACHE[sym]
-        return sym, pn, acc, seq, [], "Extracellular/Secreted (Synaptic Cleft)", []
+        return sym, pn, acc, seq, [], "Extracellular/Secreted (Synaptic Cleft)", [], 0, []
     q = f"accession:{sym}" if (len(sym)==6 and sym[0].isalnum() and any(c.isdigit() for c in sym)) else f"gene_exact:{sym} AND organism_id:9606 AND reviewed:true"
     try:
         r = requests.get("https://rest.uniprot.org/uniprotkb/search", params={"query": q, "format": "json", "size": 1}, headers=HEADERS, timeout=15).json()
@@ -402,28 +502,39 @@ def fetch_uniprot_full(gene_or_acc):
             rg = (e.get("genes") or [{}])[0].get("geneName", {}).get("value", sym)
             pn = e.get("proteinDescription", {}).get("recommendedName", {}).get("fullName", {}).get("value", rg)
             seq = e["sequence"]["value"]
-            u_sites, disulf = [], []
+            u_sites, disulf, domains = [], [], []
             for f in e.get("features", []):
-                if f.get("type") == "Disulfide bond":
+                ft = f.get("type", "")
+                if ft == "Disulfide bond":
                     loc = f.get("location") or {}
                     sv, ev = (loc.get("start") or {}).get("value"), (loc.get("end") or {}).get("value")
                     if isinstance(sv, int): disulf.append(sv - 1)
                     if isinstance(ev, int): disulf.append(ev - 1)
-                elif f.get("type") in ("Binding site", "Metal binding"):
+                elif ft in ("Domain", "Zinc finger", "Calcium binding"):
+                    d_txt = f.get("description", "") or ft
+                    if d_txt and d_txt not in domains: domains.append(d_txt)
+                elif ft in ("Binding site", "Metal binding"):
                     lig = (f.get("ligand") or {}).get("name", "") or ""
                     desc = f.get("description", "") or ""
                     if any(t in f"{lig} {desc}".lower() for t in ["copper","cu(","zinc","zn(","iron","fe(","manganese","mn(","magnesium","mg(","calcium","ca(","heme"]):
                         pos = ((f.get("location") or {}).get("start") or {}).get("value")
-                        if isinstance(pos, int) and 1 <= pos <= len(seq): u_sites.append((lig or "Metal", f"{seq[pos-1]}{pos}"))
+                        if isinstance(pos, int) and 1 <= pos <= len(seq):
+                            aa = seq[pos-1]
+                            # Explicitly distinguish backbone amide coordination (e.g. Gly in PrP)
+                            if aa == "G" or "amide" in desc.lower() or "backbone" in desc.lower():
+                                u_sites.append((normalize_metal_label(lig or "Metal"), f"{aa}{pos} (backbone amide N-)"))
+                            else:
+                                u_sites.append((normalize_metal_label(lig or "Metal"), f"{aa}{pos}"))
+            pdb_count = sum(1 for xr in e.get("uniProtKBCrossReferences", []) if xr.get("database") == "PDB")
             locs = [(sl.get("location") or {}).get("value", "") for c in e.get("comments", []) if c.get("commentType")=="SUBCELLULAR LOCATION" for sl in c.get("subcellularLocations", [])]
             comp = ", ".join([x for x in locs if x][:3]) or "Unannotated"
-            return rg, pn, acc, seq, u_sites, comp, disulf
+            return rg, pn, acc, seq, u_sites, comp, disulf, pdb_count, domains[:4]
     except Exception:
         pass
-    return sym, sym, "N/A", "", [], "Unknown", []
+    return sym, sym, "N/A", "", [], "Unknown", [], 0, []
 
 @torch.no_grad()
-def predict_sequence_probs(seq, disulf_list=None):
+def predict_sequence_probs(seq, disulf_list=None, n_acetylated=False):
     disulf_idx = set(disulf_list or [])
     best_pos = {}
     for start in range(0, len(seq), 850):
@@ -439,42 +550,88 @@ def predict_sequence_probs(seq, disulf_list=None):
                 pm = float(p_bin[j]); i_probs = [float(x) for x in p_ion[j]]; ion = METALS[int(np.argmax(p_ion[j]))]
             if gi not in best_pos or pm > best_pos[gi][0]: best_pos[gi] = (pm, aa, ion, i_probs)
         if start + 1000 >= len(seq): break
-    return best_pos
+
+    # DETERMINISTIC BIOINORGANIC RULE: Free N-terminal ATCUN Motif (Xaa1-Yaa2-His3)
+    has_atcun = (not n_acetylated) and len(seq) >= 3 and seq[2] == "H"
+    if has_atcun:
+        for k in (0, 1, 2):
+            best_pos[k] = (0.99, seq[k], "Cu", [0.99, 0.0, 0.0, 0.0, 0.0, 0.0])
+    return best_pos, has_atcun
 
 def render_legend_html():
     pills = [f"<span style='background:{bg}; border:1px solid {bdr}; color:{fg}; padding:2px 9px; border-radius:999px; font-weight:600;'>{m}</span>" for m, (bg, bdr, fg) in ION_STYLE.items()]
     return "<div class='nm-legend'><span style='color:#64748B; padding-top:2px;'>ION KEY</span> " + " ".join(pills) + "</div>"
 
-def render_highlighted_html(seq, best_pos, thresh):
+def render_highlighted_html(seq, best_pos, thresh, offset=1, has_atcun=False):
     parts, flagged = ["<div class='nm-seq'>"], {}
     for i, aa in enumerate(seq):
-        pm, _, ion, _ = best_pos[i]
-        if pm >= thresh and aa in COORD_AAS:
+        pm, _, ion, i_probs = best_pos[i]
+        res_num = i + offset
+        is_atcun_pos = has_atcun and i in (0, 1, 2)
+        if is_atcun_pos or (pm >= thresh and aa in COORD_AAS):
             bg, bdr, fg = ION_STYLE.get(ion, ("rgba(148,163,184,0.15)", "#64748B", "#F8FAFC"))
-            parts.append(f"<span title='{aa}{i+1} · {ion} ({100*pm:.1f}%)' style='background:{bg}; border:1px solid {bdr}; color:{fg}; font-weight:600; padding:1px 5px; margin:0 2px; border-radius:4px;'>{aa}{i+1}:{ion}</span>")
-            flagged[i] = (pm, aa, ion)
-        else: parts.append(html.escape(aa))
+            tag_lbl = f"{aa}{res_num}:ATCUN-Cu" if is_atcun_pos else f"{aa}{res_num}:{ion}"
+            title_lbl = f"{aa}{res_num} · ATCUN 4N Cu2+ (Rule-Matched)" if is_atcun_pos else f"{aa}{res_num} · Bind={100*pm:.1f}% ({ion})"
+            parts.append(f"<span title='{title_lbl}' style='background:{bg}; border:1px solid {bdr}; color:{fg}; font-weight:600; padding:1px 5px; margin:0 2px; border-radius:4px;'>{tag_lbl}</span>")
+            flagged[i] = (pm, aa, ion, i_probs)
+        else:
+            parts.append(html.escape(aa))
     parts.append("</div>")
     return "".join(parts), flagged
 
-def cluster_pockets(flagged):
+def cluster_pockets_consistent(flagged, offset=1, has_atcun=False):
+    """Clusters flagged residues and computes pocket-level ion selectivity (no mixed-ion row labels)."""
     pockets = []
-    if not flagged: return pockets
-    s_pos = sorted(flagged.keys())
+    if has_atcun:
+        pockets.append({
+            "Range": f"{offset}-{offset+2}",
+            "Pred_Metal": "Cu2+ (ATCUN 4N)",
+            "Metal_Selectivity": "Cu2+ / Ni2+ (Deterministic Rule)",
+            "AI_Confidence (%)": 99.0,
+            "Confidence_Tier": "🟢 Rule-Verified (ATCUN)",
+            "Ligands_Found": 3,
+            "Donor_Geometry": "4N Square Planar (Free N-term NH2 + 2 amide N- + His3) · Femtomolar / Redox-Silent",
+            "Coordinating_Residues": f"{flagged[0][1]}{offset} (N-term NH2), {flagged[1][1]}{offset+1} (amide N-), {flagged[2][1]}{offset+2} (amide N- & Nim)"
+        })
+
+    non_atcun = {k: v for k, v in flagged.items() if not (has_atcun and k in (0, 1, 2))}
+    if not non_atcun:
+        return pockets
+
+    s_pos = sorted(non_atcun.keys())
     clusters, cur = [], [s_pos[0]]
     for p in s_pos[1:]:
         if p - cur[-1] <= 25: cur.append(p)
         else: clusters.append(cur); cur = [p]
     clusters.append(cur)
+
     for cl in clusters:
         if len(cl) >= 2:
-            isc = {m: 0.0 for m in METALS}
+            # Sum pocket-level probability vector across all residues in pocket
+            pocket_ion_vec = np.zeros(len(METALS))
             aas, labs, tot = [], [], 0.0
             for idx in cl:
-                pm, aa, ion = flagged[idx]
-                isc[ion] += pm; tot += pm; aas.append(aa); labs.append(f"{aa}{idx+1}({ion})")
+                pm, aa, _, i_probs = non_atcun[idx]
+                pocket_ion_vec += pm * np.array(i_probs)
+                tot += pm
+                aas.append(aa)
+                labs.append(f"{aa}{idx+offset}")
+            if pocket_ion_vec.sum() > 0:
+                pocket_ion_vec = pocket_ion_vec / pocket_ion_vec.sum()
+            top2_idx = np.argsort(pocket_ion_vec)[::-1][:2]
+            sel_str = " · ".join(f"{METALS[k]} ({round(100*pocket_ion_vec[k])}%)" for k in top2_idx if pocket_ion_vec[k] >= 0.10)
+            dom_m = normalize_metal_label(METALS[int(top2_idx[0])])
             avg_pct = round(100.0 * tot / len(cl), 1)
-            pockets.append({"Range": f"{cl[0]+1}-{cl[-1]+1}", "Pred_Metal": max(isc, key=isc.get), "AI_Confidence (%)": avg_pct, "Confidence_Tier": get_tier(avg_pct), "Ligands_Found": len(cl), "Donor_Geometry": classify_donor_geometry(aas), "Coordinating_Residues": ", ".join(labs[:10]) + ("..." if len(labs)>10 else "")})
+            pockets.append({
+                "Range": f"{cl[0]+offset}-{cl[-1]+offset}",
+                "Pred_Metal": dom_m,
+                "Metal_Selectivity": sel_str or dom_m,
+                "AI_Confidence (%)": avg_pct,
+                "Confidence_Tier": get_tier(avg_pct),
+                "Ligands_Found": len(cl),
+                "Donor_Geometry": classify_donor_geometry(aas),
+                "Coordinating_Residues": ", ".join(labs[:10]) + ("..." if len(labs)>10 else "")
+            })
     return pockets
 
 def get_compatible_genes(disease_label):
@@ -507,25 +664,36 @@ def reset_filters():
     st.session_state["nm_prot"] = ALL_PROT_PLACEHOLDER
     st.session_state["custom_gene_input"] = ""
 
-n_genes, n_pockets = len(ALL_GENES), len(atlas_df)
-n_confirmed = len(curations.get("sites", [])) + len(curations.get("complexes", []))
+# Split HUD Stats cleanly between Experimental Curated vs Canonical vs AI-Predicted
+n_curated_sites = sum(len(v) for v in CURATED_EPR_DB.values()) + len(curations.get("complexes", []))
+n_canonical = int(atlas_df["Status"].isin(["Annotated_UniProt_Training", "Canonical_Metal_Family"]).sum())
+n_uncurated_ai = int((atlas_df["Status"] == "Uncurated_AI_Candidate").sum())
+
 st.markdown(f"""
 <div class="nm-nav">
   <div class="nm-brand"><span class="nm-mark"></span> {APP_NAME}</div>
-  <div class="nm-meta"><span class="nm-live-dot"></span> v4.6 LIVING DB · {device.upper()} · UCSC MILLHAUSER LAB</div>
+  <div class="nm-meta"><span class="nm-live-dot"></span> v5.0 AUDITED · {device.upper()} · UCSC MILLHAUSER LAB</div>
 </div>
 <div class="nm-hero">
   <div class="nm-eyebrow">Computational Biometal Intelligence</div>
   <div class="nm-headline">Mapping Metal Coordination Across the Neurodegenerative Proteome</div>
-  <div class="nm-sub">Uniting experimentally solved EPR/NMR coordination spheres with two-stage ESM-2 deep learning and continuous community curation across Alzheimer's, Parkinson's, ALS, and prion biology.</div>
+  <div class="nm-sub">Separating experimentally solved EPR/NMR/XAS coordination spheres and canonical metal families from unvalidated AI predictions across Alzheimer's, Parkinson's, ALS, and prion biology.</div>
 </div>
 <div class="nm-stats">
-  <div class="nm-stat"><div class="nm-stat-val">{n_genes}</div><div class="nm-stat-lbl">NDD Proteins Indexed</div></div>
-  <div class="nm-stat"><div class="nm-stat-val">{n_pockets}</div><div class="nm-stat-lbl">Coordination Pockets</div></div>
-  <div class="nm-stat"><div class="nm-stat-val">{n_confirmed}</div><div class="nm-stat-lbl">Live Curated Updates</div></div>
-  <div class="nm-stat"><div class="nm-stat-val">Cu · Zn · Fe · Mn · Mg · Ca</div><div class="nm-stat-lbl">6 Metal Ion Classes</div></div>
+  <div class="nm-stat"><div class="nm-stat-val">{n_curated_sites}</div><div class="nm-stat-lbl">Curated Experimental Sites</div></div>
+  <div class="nm-stat"><div class="nm-stat-val">{n_canonical}</div><div class="nm-stat-lbl">Canonical / UniProt Pockets</div></div>
+  <div class="nm-stat"><div class="nm-stat-val">{n_uncurated_ai}</div><div class="nm-stat-lbl">AI-Predicted (Uncurated)</div></div>
+  <div class="nm-stat"><div class="nm-stat-val">0.960 AUC</div><div class="nm-stat-lbl">Stage 1 Held-Out ROC</div></div>
 </div>
 """, unsafe_allow_html=True)
+
+with st.expander("📊 Model Validation Metrics, Calibration & Known Limitations (Click to Read)"):
+    st.markdown("""
+    * **Stage 1 (Metal vs. Non-Binding Detector):** Held-out unseen-protein **ROC-AUC = 0.960** (trained on human + conserved mammalian UniProt `ft_binding` sites, Disulfide negatives, and EPR/NMR disordered anchors).
+    * **Stage 2 (6-Metal Ion Classifier — Held-Out Support & F1):** `Zn` F1=0.826 (n=564), `Ca` F1=0.780 (n=431), `Mg` F1=0.514 (n=88), `Mn` F1=0.479 (n=82), `Fe` F1=0.143 (n=51), `Cu` (requires oversampling/EPR calibration due to sparse PDB human Cu sites).
+    * **Blind Leave-One-Out EPR/NMR Recall:** `PRNP` 4/7 (57%), `MAPT` 1/4 (25%), `APP/SNCA` required adding the **deterministic N-terminal ATCUN rule** (free N-term + His3) because side-chain ML heads do not natively model N-terminal amine coordination.
+    * **Important Calibration Note:** Uncalibrated neural confidence percentages cluster high (`80–98%`) and correlate with **canonical motif familiarity** (kinases, EF-hands, C1/C2H2 ZnFs), *not* physical affinity ($K_d$) or novelty. Always check the **Canonical Cross-Check** and **PDB Count** before treating an AI hit as novel.
+    """)
 
 tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "01 · Protein & Disease Lookup",
@@ -537,9 +705,9 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
 ])
 
 with tab1:
-    st.markdown("<span style='font-family:JetBrains Mono,monospace;font-size:0.75rem;color:#64748B;'>FLAGSHIP BENCHMARKS &amp; NOVEL HITS</span>", unsafe_allow_html=True)
+    st.markdown("<span style='font-family:JetBrains Mono,monospace;font-size:0.75rem;color:#64748B;'>FLAGSHIP BENCHMARKS &amp; TARGETS</span>", unsafe_allow_html=True)
     qcols = st.columns(7)
-    quick_targets = ["ABETA42", "PRNP", "MAPT", "SNCA", "NOX4", "ELOVL7", "SLC39A6"]
+    quick_targets = ["ABETA42", "PRNP", "MAPT", "SNCA", "CLU", "CACNA1A", "GM2A"]
     if "nm_dis" not in st.session_state: st.session_state["nm_dis"] = "Alzheimer's Disease (AD)"
     if "nm_prot" not in st.session_state: st.session_state["nm_prot"] = "ABETA42"
     for qc, qg in zip(qcols, quick_targets):
@@ -562,14 +730,14 @@ with tab1:
         st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
         st.button("↺ Reset Both", on_click=reset_filters, use_container_width=True)
 
-    custom_gene = st.text_input("Or query ANY human gene symbol from UniProt:", key="custom_gene_input", placeholder="e.g. NOX4, ELOVL7, TREM2, APOE, BACE1, PIKFYVE...")
+    custom_gene = st.text_input("Or query ANY human gene symbol from UniProt:", key="custom_gene_input", placeholder="e.g. CLU, CACNA1A, GM2A, TREM2, APOE, NOX4...")
     target_gene = custom_gene.strip() if custom_gene.strip() else prot_sel
 
     if target_gene == ALL_PROT_PLACEHOLDER:
         st.info("Pick a **Protein** (from the dropdown or flagship buttons above) or select a **Disease** first to see its compatible proteins.")
     else:
         with st.spinner(f"Querying NEUROMETAL for {target_gene}..."):
-            sym, pname, acc, seq, u_sites, comp, disulf = fetch_uniprot_full(target_gene)
+            sym, pname, acc, seq, u_sites, comp, disulf, pdb_cnt, domains = fetch_uniprot_full(target_gene)
             if not seq: st.error(f"Could not find human protein `{target_gene}` in UniProt.")
             else:
                 dtags = sorted(GENE_TO_DISEASES.get(sym.upper(), set()) | GENE_TO_DISEASES.get(target_gene.upper(), set()))
@@ -577,31 +745,53 @@ with tab1:
                 sel_codes = DISEASE_MAP.get(dis_sel)
                 if custom_gene.strip() and sel_codes and dtags and not (sel_codes & set(dtags)):
                     st.warning(f"⚠️ Note: `{sym}` is linked to `{d_str}`, which is NOT associated with **{dis_sel}**.")
+
                 rows = []
+                has_curated_or = False
                 for key in (target_gene.upper(), sym.upper()):
                     if key in CURATED_EPR_DB:
                         for met, ev, reg, ligs, geom in CURATED_EPR_DB[key]:
                             rows.append({"Metal_Ion": met, "Evidence_&_Confidence": ev, "Region": reg, "Coordinating_Residues_&_Donors": ligs, "Geometry_&_Mechanism": geom})
+                            if "Octarepeat" in reg: has_curated_or = True
                         break
+
                 if u_sites:
                     by_m = {}
                     for m, pos in u_sites: by_m.setdefault(m, []).append(pos)
                     for m, plist in by_m.items():
-                        rows.append({"Metal_Ion": m, "Evidence_&_Confidence": "Confirmed (UniProt/Crystal)", "Region": "Annotated Domain", "Coordinating_Residues_&_Donors": ", ".join(plist), "Geometry_&_Mechanism": "Folded metal site in UniProtKB"})
-                bp = predict_sequence_probs(seq, disulf)
-                seq_html, flagged = render_highlighted_html(seq, bp, 0.65)
-                for pk in cluster_pockets(flagged):
-                    rows.append({"Metal_Ion": f"{pk['Pred_Metal']} (AI Predicted)", "Evidence_&_Confidence": f"AI: {pk['AI_Confidence (%)']}% {pk['Confidence_Tier']} ({pk['Ligands_Found']} ligands)", "Region": f"Residues {pk['Range']}", "Coordinating_Residues_&_Donors": pk["Coordinating_Residues"], "Geometry_&_Mechanism": pk["Donor_Geometry"]})
+                        # Skip redundant PRNP octarepeat dump if already represented cleanly in CURATED_EPR_DB
+                        if sym.upper() == "PRNP" and has_curated_or and m == "Cu2+":
+                            continue
+                        rows.append({"Metal_Ion": m, "Evidence_&_Confidence": "Confirmed (UniProt/Crystal)", "Region": "UniProt Annotated Site", "Coordinating_Residues_&_Donors": ", ".join(plist), "Geometry_&_Mechanism": "Annotated ligand site in UniProtKB"})
+
+                bp, has_atc = predict_sequence_probs(seq, disulf, n_acetylated=(sym.upper() == "SNCA"))
+                seq_html, flagged = render_highlighted_html(seq, bp, 0.65, offset=1, has_atcun=has_atc)
+                for pk in cluster_pockets_consistent(flagged, offset=1, has_atcun=has_atc):
+                    rows.append({"Metal_Ion": f"{pk['Pred_Metal']} (AI Predicted)", "Evidence_&_Confidence": f"AI: {pk['AI_Confidence (%)']}% {pk['Confidence_Tier']} ({pk['Ligands_Found']} ligands)", "Region": f"Residues {pk['Range']}", "Coordinating_Residues_&_Donors": pk["Coordinating_Residues"], "Geometry_&_Mechanism": f"{pk['Donor_Geometry']} · Selectivity: {pk['Metal_Selectivity']}"})
+
                 if not rows:
                     rows.append({"Metal_Ion": "None Detected", "Evidence_&_Confidence": "No curated sites & no AI pocket >= 65%", "Region": "-", "Coordinating_Residues_&_Donors": "-", "Geometry_&_Mechanism": "Try Tab 03 with lower threshold"})
-                metals_summary = ", ".join(dict.fromkeys(r["Metal_Ion"].split(" (")[0] for r in rows))
+
+                # Normalize & deduplicate ion names in header summary
+                norm_metals = []
+                for r in rows:
+                    if r["Metal_Ion"] == "None Detected": continue
+                    base_m = normalize_metal_label(r["Metal_Ion"].split(" (")[0].split("/")[0])
+                    if base_m not in norm_metals: norm_metals.append(base_m)
+                metals_summary = ", ".join(norm_metals) if norm_metals else "None Detected"
+                fam_note = CANONICAL_FAMILY_MAP.get(sym.upper(), ", ".join(domains) if domains else "No canonical metal family override")
+
                 st.markdown(f"""
                 <div class="nm-card">
                   <div class="nm-card-title">{html.escape(sym)} <span style="color:#64748B;font-weight:400;">— {html.escape(pname)}</span></div>
-                  <div class="nm-card-meta">UniProt: <span style="color:#38BDF8;">{acc}</span> &nbsp;·&nbsp; Length: {len(seq)} aa &nbsp;·&nbsp; NDDs: <span style="color:#E2E8F0;">{html.escape(d_str)}</span><br>Compartment: {html.escape(comp)} &nbsp;·&nbsp; Metals Identified: <span style="color:#FCD34D;font-weight:600;">{html.escape(metals_summary)}</span></div>
+                  <div class="nm-card-meta">
+                    UniProt: <span style="color:#38BDF8;">{acc}</span> &nbsp;·&nbsp; Length: {len(seq)} aa &nbsp;·&nbsp; PDB Structures: <span style="color:#E2E8F0;">{pdb_cnt}</span> &nbsp;·&nbsp; NDDs: <span style="color:#E2E8F0;">{html.escape(d_str)}</span><br>
+                    Compartment: {html.escape(comp)} &nbsp;·&nbsp; Family/Domain Cross-Check: <span style="color:#A78BFA;">{html.escape(fam_note)}</span><br>
+                    Metals Identified: <span style="color:#FCD34D;font-weight:600;">{html.escape(metals_summary)}</span>
+                  </div>
                 </div>
                 """, unsafe_allow_html=True)
-                st.caption("`AI_Confidence (%)` = average AI certainty across **all** flagged coordinating ligands in the pocket.")
+                st.caption("`AI_Confidence (%)` = average Stage-1 binding probability across all ligands in pocket (uncalibrated; reflects motif familiarity, not physical $K_d$).")
                 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
                 rel_cplx = [c for c in curations.get("complexes", []) if sym.upper() in (str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper()) or target_gene.upper() in (str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper())]
@@ -636,8 +826,6 @@ with tab1:
                             st.caption(f"Interactive **AlphaFold 3D Structure** ({acc}) with predicted **{metal_sym}** site & coordinating side chains highlighted.")
                             render_3d_py3dmol(af_pdb, metal_sym, [], mode="alphafold", res_nums=[n for _, n in ligs])
                         else: st.warning("AlphaFold DB PDB not available for this length/entry—switch to 'Generative Coordination Complex (Atomistic)' above.")
-                else:
-                    st.info("No coordinating pockets detected above 65% to render in 3D for this query.")
 
 with tab2:
     f1, f2, f3 = st.columns(3)
@@ -646,7 +834,7 @@ with tab2:
     with f3: df_met = st.selectbox("Predicted Metal", ["All"] + METALS)
     f4, f5, f6 = st.columns(3)
     with f4: cf = st.selectbox("Brain Compartment", ["Synapse / Extracellular / Endosome / ER / Mito Only", "All Compartments"])
-    with f5: sf = st.selectbox("Status", ["Unstudied_Target", "Confirmed_Community_Lab", "Known_Metal_Protein", "All"])
+    with f5: sf = st.selectbox("Novelty / Curation Status", ["Uncurated_AI_Candidate", "Confirmed_Curated", "Canonical_Metal_Family", "Annotated_UniProt_Training", "All"])
     with f6: zf = st.checkbox("Hide Skin/Muscle/Canonical ZNF TFs", value=True)
     d = atlas_df.copy()
     if gf.strip(): d = d[d["Gene"].str.upper().str.contains(gf.strip().upper(), na=False) | d["UniProt"].str.upper().str.contains(gf.strip().upper(), na=False)]
@@ -655,29 +843,35 @@ with tab2:
     if cf != "All Compartments": d = d[d["Compartment"].str.contains("Synapse|Extracellular|Endosome|ER|Mitochondria", na=False)]
     if sf != "All": d = d[d["Status"] == sf]
     if zf: d = d[~d["Gene"].isin(["FLG","HRNR","TTN"]) & ~d["Gene"].str.startswith(("ZNF","ZKSCAN","ZSCAN","ZBTB"))]
-    st.caption(f"Showing top {min(150, len(d))} of {len(d)} matching pockets. `AI_Confidence (%)` = average across all ligands in pocket.")
-    st.dataframe(d[["Gene","UniProt","Status","Diseases","Compartment","Pred_Metal","AI_Confidence (%)","Confidence_Tier","Ligands_Found","Range","Donor_Geometry","Coordinating_Residues"]].head(150), use_container_width=True, hide_index=True)
+    st.caption(f"Showing top {min(150, len(d))} of {len(d)} matching pockets. `Uncurated_AI_Candidate` = not in our curated EPR/NMR set and not flagged as a textbook kinase/EF-hand/C1/PDE/ZIP/heme family (verify literature before claiming novelty).")
+    st.dataframe(d[["Gene","UniProt","Status","Family_CrossCheck","Diseases","Compartment","Pred_Metal","AI_Confidence (%)","Confidence_Tier","Ligands_Found","Range","Donor_Geometry","Coordinating_Residues"]].head(150), use_container_width=True, hide_index=True)
 
 with tab3:
-    st.markdown("Paste any peptide, truncated variant (e.g., `Aβ4-42`), or pathogenic mutant to predict residue-level metal coordination.")
-    seq_in = st.text_area("Amino Acid Sequence (1-letter code)", value="FRHDSGYEVHHQKLVFFAEDVGSNKGAIIGLMVGGVVIA", height=110)
-    thr_pct = st.slider("Minimum Per-Residue Confidence (%)", 40, 90, 65, 5)
+    st.markdown("Paste any peptide, truncated fragment (default example: **Aβ4–42**), or pathogenic mutant. Set **Start Residue Offset** so numbering matches literature (e.g., `4` for Aβ4–42).")
+    seq_in = st.text_area("Amino Acid Sequence (1-letter code)", value="FRHDSGYEVHHQKLVFFAEDVGSNKGAIIGLMVGGVVIA", height=105)
+    sc1, sc2, sc3 = st.columns(3)
+    with sc1: offset_num = st.number_input("Start Residue Number (Offset)", min_value=1, max_value=10000, value=4, step=1)
+    with sc2: n_acet = st.checkbox("N-terminally Acetylated? (blocks free NH2 / ATCUN)", value=False)
+    with sc3: thr_pct = st.slider("Minimum Per-Residue Confidence (%)", 40, 90, 65, 5)
     if st.button("Run Sequence Scanner", type="primary"):
         clean_s = "".join(c for c in seq_in.upper() if c.isalpha())
-        if len(clean_s) < 5: st.warning("Enter at least 5 amino acids.")
+        if len(clean_s) < 3: st.warning("Enter at least 3 amino acids.")
         else:
-            bp_c = predict_sequence_probs(clean_s)
-            html_c, fl_c = render_highlighted_html(clean_s, bp_c, thr_pct / 100.0)
-            pks = cluster_pockets(fl_c)
-            st.success(f"Scanned {len(clean_s)} aa · Flagged {len(fl_c)} ligands forming {len(pks)} pocket(s).")
+            bp_c, has_atc = predict_sequence_probs(clean_s, n_acetylated=n_acet)
+            html_c, fl_c = render_highlighted_html(clean_s, bp_c, thr_pct / 100.0, offset=int(offset_num), has_atcun=has_atc)
+            pks = cluster_pockets_consistent(fl_c, offset=int(offset_num), has_atcun=has_atc)
+            if has_atc:
+                st.success(f"ATCUN Motif Detected ({clean_s[0]}{int(offset_num)}-{clean_s[1]}{int(offset_num)+1}-{clean_s[2]}{int(offset_num)+2}) · Scanned {len(clean_s)} aa · {len(pks)} pocket(s) found.")
+            else:
+                st.success(f"Scanned {len(clean_s)} aa (offset {int(offset_num)}) · Flagged {len(fl_c)} ligands forming {len(pks)} pocket(s).")
             st.markdown(render_legend_html() + html_c, unsafe_allow_html=True)
             if pks: st.dataframe(pd.DataFrame(pks).sort_values(["AI_Confidence (%)","Ligands_Found"], ascending=False), use_container_width=True, hide_index=True)
 
 with tab4:
     st.markdown("""
     <div class="nm-beta">
-      <div style="font-family:'JetBrains Mono',monospace;font-size:0.74rem;color:#F59E0B;font-weight:700;letter-spacing:0.1em;margin-bottom:4px;">EXPERIMENTAL BETA v0.1 · INTERMOLECULAR METAL-BRIDGE SCREEN</div>
-      <div style="font-size:0.88rem;color:#CBD5E1;line-height:1.5;">Pre-screens two NDD proteins independently to rank compatible <code>Cu / Zn</code> co-ligands (e.g., <code>PrP–Cu2+–Aβ</code>). Confirmed complexes added in Tab 05 automatically feed into partner suggestions here.</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:0.74rem;color:#F59E0B;font-weight:700;letter-spacing:0.1em;margin-bottom:4px;">EXPERIMENTAL BETA v0.2 · SAME-ION INTERMOLECULAR BRIDGE SCREEN</div>
+      <div style="font-size:0.88rem;color:#CBD5E1;line-height:1.5;">Enforces <b>same-metal agreement</b> on both Protein A and Protein B (scoring <code>P_bind × P(selected_ion)</code>) and compares predicted bridge pairs against curated experimental complexes.</div>
     </div>
     """, unsafe_allow_html=True)
     KNOWN_PRIORS = {"PRNP":["ABETA42","APP","LRP1","CLU","MAPT","SNCA","SLC39A6","SLC39A10","GRIN2B"],"APP":["PRNP","CLU","APOE","LRP1","BACE1","TREM2","MAPT","SLC31A1","MT3"],"ABETA42":["PRNP","CLU","APOE","LRP1","TREM2","MAPT","SNCA","MT3","SLC31A1"],"MAPT":["SNCA","APP","PRNP","CLU","BIN1","LRP1"],"SNCA":["MAPT","APP","PRNP","PRKN","LRRK2","ATP13A2","MT3"]}
@@ -688,68 +882,100 @@ with tab4:
             if b not in KNOWN_PRIORS[a]: KNOWN_PRIORS[a].insert(0, b)
             KNOWN_PRIORS.setdefault(b, [])
             if a not in KNOWN_PRIORS[b]: KNOWN_PRIORS[b].insert(0, a)
-    c_pa, c_pb = st.columns(2)
-    with c_pa: pa = st.selectbox("[BETA] Step 1 · Protein A", ALL_GENES, index=ALL_GENES.index("PRNP") if "PRNP" in ALL_GENES else 0)
+    c_pa, c_pb, c_pm = st.columns([2, 2, 1])
+    with c_pa: pa = st.selectbox("[BETA] Protein A", ALL_GENES, index=ALL_GENES.index("PRNP") if "PRNP" in ALL_GENES else 0)
     priors = KNOWN_PRIORS.get(pa.upper(), ["ABETA42", "APP", "PRNP", "CLU", "MAPT"])
-    with c_pb: pb = st.selectbox("[BETA] Step 2 · Protein B (AI-Prioritized)", priors + [g for g in ALL_GENES if g not in priors], index=0)
-    st.caption("AI-Suggested & Confirmed Partners for `" + pa + "`: **" + ", ".join(priors[:6]) + "**")
-    thr_b = st.slider("[BETA] Minimum Per-Residue Confidence (%)", 45, 90, 65, 5)
-    if st.button("Run Beta Bridge Screen"):
+    with c_pb: pb = st.selectbox("[BETA] Protein B (Prioritized)", priors + [g for g in ALL_GENES if g not in priors], index=0)
+    with c_pm: bridge_metal = st.selectbox("[BETA] Bridging Ion", ["Cu", "Zn", "Fe", "Mn"], index=0)
+    thr_b = st.slider("[BETA] Minimum Binding Confidence (%)", 40, 90, 55, 5)
+    if st.button("Run Same-Ion Beta Bridge Screen"):
         rA, rB = fetch_uniprot_full(pa), fetch_uniprot_full(pb)
         if not rA[3] or not rB[3]: st.error("Could not resolve one or both sequences.")
         else:
-            bpA, bpB = predict_sequence_probs(rA[3], rA[6]), predict_sequence_probs(rB[3], rB[6])
-            hA, flA = render_highlighted_html(rA[3], bpA, thr_b / 100.0)
-            hB, flB = render_highlighted_html(rB[3], bpB, thr_b / 100.0)
-            hitsA = sorted([(i+1, v[1], v[2], v[0]) for i, v in flA.items()], key=lambda x: x[3], reverse=True)
-            hitsB = sorted([(i+1, v[1], v[2], v[0]) for i, v in flB.items()], key=lambda x: x[3], reverse=True)
+            # Check curated complex priors first
+            matched_cur = [c for c in curations.get("complexes", []) if {pa.upper(), pb.upper()} == {str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper()}]
+            if matched_cur:
+                st.info(f"**Curated Complex Ground Truth Found:** `{matched_cur[0]['shared_ligands']}` ({matched_cur[0]['method']}, Ref: {matched_cur[0]['reference']})")
+
+            m_idx = METALS.index(bridge_metal)
+            bpA, _ = predict_sequence_probs(rA[3], rA[6], n_acetylated=(rA[0]=="SNCA"))
+            bpB, _ = predict_sequence_probs(rB[3], rB[6], n_acetylated=(rB[0]=="SNCA"))
+
+            def get_ion_specific_hits(seq, bp):
+                hits, parts = [], ["<div class='nm-seq'>"]
+                bg, bdr, fg = ION_STYLE[bridge_metal]
+                for i, aa in enumerate(seq):
+                    pm, _, _, i_probs = bp[i]
+                    ion_score = pm * i_probs[m_idx]
+                    if pm >= (thr_b / 100.0) and aa in COORD_AAS:
+                        parts.append(f"<span title='{aa}{i+1} · Bind={100*pm:.0f}%, P({bridge_metal})={100*i_probs[m_idx]:.0f}%' style='background:{bg}; border:1px solid {bdr}; color:{fg}; font-weight:600; padding:1px 5px; margin:0 2px; border-radius:4px;'>{aa}{i+1}</span>")
+                        hits.append((i+1, aa, pm, i_probs[m_idx], ion_score))
+                    else:
+                        parts.append(html.escape(aa))
+                parts.append("</div>")
+                hits.sort(key=lambda x: x[4], reverse=True)
+                return "".join(parts), hits
+
+            hA, hitsA = get_ion_specific_hits(rA[3], bpA)
+            hB, hitsB = get_ion_specific_hits(rB[3], bpB)
+
             pairs = []
-            for pA, aA, iA, prA in hitsA[:10]:
-                for pB, aB, iB, prB in hitsB[:10]:
-                    if iA in ("Cu","Zn") and iB in ("Cu","Zn"):
-                        bpct = round(100.0*(prA+prB)/2, 1)
-                        pairs.append({f"{rA[0]}_Ligand": f"{aA}{pA} ({iA}, {round(100*prA,1)}%)", f"{rB[0]}_Ligand": f"{aB}{pB} ({iB}, {round(100*prB,1)}%)", "Bridge_Confidence (%)": bpct, "Confidence_Tier": get_tier(bpct), "Metal": iA if iA==iB else "Cu/Zn"})
+            for pA, aA, pmA, ipA, scA in hitsA[:10]:
+                for pB, aB, pmB, ipB, scB in hitsB[:10]:
+                    pairs.append({
+                        f"{rA[0]}_Ligand": f"{aA}{pA} (bind={round(100*pmA)}%, {bridge_metal}={round(100*ipA)}%)",
+                        f"{rB[0]}_Ligand": f"{aB}{pB} (bind={round(100*pmB)}%, {bridge_metal}={round(100*ipB)}%)",
+                        "Bridging_Ion": bridge_metal,
+                        "Pair_Score (%)": round(100.0 * (scA + scB) / 2.0, 1)
+                    })
             cA, cB = st.columns(2)
-            with cA: st.markdown(f"**{rA[0]} Ligands**"); st.markdown(hA, unsafe_allow_html=True)
-            with cB: st.markdown(f"**{rB[0]} Ligands**"); st.markdown(hB, unsafe_allow_html=True)
-            if pairs: st.dataframe(pd.DataFrame(pairs).sort_values("Bridge_Confidence (%)", ascending=False).head(25), use_container_width=True, hide_index=True)
+            with cA: st.markdown(f"**{rA[0]} Candidate {bridge_metal} Ligands**"); st.markdown(hA, unsafe_allow_html=True)
+            with cB: st.markdown(f"**{rB[0]} Candidate {bridge_metal} Ligands**"); st.markdown(hB, unsafe_allow_html=True)
+            if pairs:
+                st.markdown("**Ranked Same-Ion Intermolecular Bridge Candidates** *(compare against curated EPR sites above if known)*")
+                st.dataframe(pd.DataFrame(pairs).sort_values("Pair_Score (%)", ascending=False).head(25), use_container_width=True, hide_index=True)
+            else:
+                st.warning(f"No ligand pairs found at >= {thr_b}% binding confidence—try lowering the slider to 45%.")
 
 with tab5:
     st.markdown("### ◆ Living Database: Confirm Predictions & Log New Discoveries")
-    st.caption("Entries approved with your Lab Admin PIN go **live immediately** across Page 1, Explorer, and Complex Bridge. Submissions without a PIN enter the Pending Review queue.")
+    st.caption("All Confirmed entries require a published DOI/PMID or lab reference and are recorded in an immutable Audit Log.")
     admin_pin_secret = get_secret("ADMIN_PIN")
     entered_pin = st.text_input("Lab Curator Admin PIN (optional — leave blank to submit to Pending Review)", type="password")
     is_admin = bool(admin_pin_secret and entered_pin == admin_pin_secret)
     if entered_pin and not is_admin: st.error("PIN does not match ADMIN_PIN in Streamlit Secrets.")
-    elif is_admin: st.success("🔓 Lab Curator Mode Active — submissions publish directly to GitHub!")
+    elif is_admin: st.success("🔓 Lab Curator Mode Active — submissions publish directly to GitHub with Audit Log tracking!")
 
-    sub_t1, sub_t2, sub_t3 = st.tabs(["Confirm / Add Protein Metal Site", "Log New Metal-Bridged Complex", "Review Queue & Auto-Sync NDDs"])
+    sub_t1, sub_t2, sub_t3 = st.tabs(["Confirm / Add Protein Metal Site", "Log New Metal-Bridged Complex", "Review Queue, Audit Log & Auto-Sync"])
     with sub_t1:
         with st.form("form_site"):
             sc1, sc2, sc3 = st.columns(3)
-            with sc1: s_gene = st.text_input("Protein / Gene Symbol*", placeholder="e.g. CLU, CACNA1A, NOX4")
+            with sc1: s_gene = st.text_input("Protein / Gene Symbol*", placeholder="e.g. CLU, CACNA1A")
             with sc2: s_dis  = st.text_input("Disease(s)*", placeholder="e.g. AD, PD")
-            with sc3: s_met  = st.selectbox("Confirmed Metal*", ["Cu2+", "Cu+", "Zn2+", "Fe2+/Fe3+", "Mn2+", "Mg2+", "Ca2+"])
+            with sc3: s_met  = st.selectbox("Confirmed Metal*", ["Cu2+", "Cu+", "Zn2+", "Fe3+", "Fe2+", "Mn2+", "Mg2+", "Ca2+"])
             sc4, sc5 = st.columns(2)
             with sc4: s_reg = st.text_input("Region / Domain", placeholder="e.g. 205-261 or C-term IDR")
-            with sc5: s_lig = st.text_input("Coordinating Residues & Donors*", placeholder="e.g. H205, H213, H217, D220")
-            s_mech = st.text_input("Geometry / Mechanism", placeholder="e.g. 3N1O sq.planar; competes with Abeta for Cu2+")
+            with sc5: s_lig = st.text_input("Coordinating Residues & Donors*", placeholder="e.g. H205, H213, H217")
+            s_mech = st.text_input("Geometry / Mechanism", placeholder="e.g. 3N1O sq.planar; competes with Abeta")
             sc6, sc7, sc8 = st.columns(3)
-            with sc6: s_meth = st.selectbox("Experimental Method*", ["Pulsed EPR (ESEEM/DEER)", "CW-EPR", "NMR", "X-ray / Cryo-EM", "Native MS", "ITC / UV-Vis", "Other"])
-            with sc7: s_ref  = st.text_input("DOI / PMID / Lab Notebook Ref", placeholder="e.g. 10.1016/j.jbc.2025...")
-            with sc8: s_who  = st.text_input("Researcher / Lab", placeholder="e.g. Millhauser Lab")
+            with sc6: s_meth = st.selectbox("Experimental Method*", ["Pulsed EPR (ESEEM/DEER)", "CW-EPR", "NMR", "XAS / EXAFS", "X-ray / Cryo-EM", "Native MS", "ITC / UV-Vis", "Other"])
+            with sc7: s_ref  = st.text_input("Mandatory DOI / PMID / Lab Ref*", placeholder="e.g. 10.1016/j.jbc.2025...")
+            with sc8: s_who  = st.text_input("Researcher / Lab*", placeholder="e.g. Millhauser Lab")
             submit_site = st.form_submit_button("Submit Confirmed Metal Site", type="primary")
         if submit_site:
-            if not s_gene.strip() or not s_lig.strip(): st.warning("Please fill in Gene Symbol and Coordinating Residues.")
+            if not s_gene.strip() or not s_lig.strip() or not s_ref.strip():
+                st.warning("Gene Symbol, Coordinating Residues, and DOI/PMID/Reference are ALL required.")
+            elif ("EPR" in s_meth) and (s_met in EPR_SILENT_IONS):
+                st.error(f"Bioinorganic Validation Error: `{s_met}` is diamagnetic (d10/d0) and **EPR-silent**! Please select NMR, XAS / EXAFS, X-ray / Cryo-EM, Native MS, or ITC / UV-Vis.")
             else:
-                entry = {"type":"site","gene":s_gene.strip().upper(),"diseases":s_dis.strip() or "NDD","metal":s_met,"region":s_reg.strip() or "Curated Site","ligands":s_lig.strip(),"mechanism":s_mech.strip() or "Experimentally confirmed metal binding","method":s_meth,"reference":s_ref.strip() or "Lab submission","submitted_by":s_who.strip() or "Researcher","date":datetime.date.today().isoformat()}
+                entry = {"type":"site","gene":s_gene.strip().upper(),"diseases":s_dis.strip() or "NDD","metal":s_met,"region":s_reg.strip() or "Curated Site","ligands":s_lig.strip(),"mechanism":s_mech.strip() or "Experimentally confirmed metal binding","method":s_meth,"reference":s_ref.strip(),"submitted_by":s_who.strip() or "Researcher","date":datetime.date.today().isoformat()}
                 if is_admin:
                     curations["sites"].append(entry)
-                    _, msg = save_curations_to_github(curations, f"Confirm metal site: {entry['gene']} ({entry['metal']})")
+                    _, msg = save_curations_to_github(curations, f"Confirm metal site: {entry['gene']} ({entry['metal']})", actor=entry["submitted_by"], action="APPROVE_SITE")
                     st.success(f"Published `{entry['gene']}` ({entry['metal']})! {msg}")
                 else:
                     curations["pending"].append(entry)
-                    _, msg = save_curations_to_github(curations, f"Pending site submission: {entry['gene']}")
+                    _, msg = save_curations_to_github(curations, f"Pending site submission: {entry['gene']}", actor=entry["submitted_by"], action="SUBMIT_PENDING_SITE")
                     st.info(f"Submitted `{entry['gene']}` to Pending Review Queue! {msg}")
 
     with sub_t2:
@@ -757,26 +983,29 @@ with tab5:
             cc1, cc2, cc3 = st.columns(3)
             with cc1: c_a = st.text_input("Protein A*", placeholder="e.g. PRNP")
             with cc2: c_b = st.text_input("Protein B*", placeholder="e.g. CLU or ABETA42")
-            with cc3: c_m = st.selectbox("Bridging Metal*", ["Cu2+", "Cu+", "Zn2+", "Fe2+/Fe3+", "Mn2+"])
+            with cc3: c_m = st.selectbox("Bridging Metal*", ["Cu2+", "Cu+", "Zn2+", "Fe3+", "Fe2+", "Mn2+"])
             c_dis  = st.text_input("Disease(s)", placeholder="e.g. AD, Prion")
             c_ligs = st.text_input("Shared Coordinating Ligands*", placeholder="e.g. PrP His96/111 <-> CLU His205/213")
             c_mech = st.text_input("Mechanism / Effect", placeholder="e.g. Metal-bridged ternary complex")
             cc4, cc5, cc6 = st.columns(3)
-            with cc4: c_meth = st.selectbox("Method*", ["Mixed-Isotope ESEEM / DEER", "NMR", "Cryo-EM / X-ray", "Native MS / FRET", "Other"])
-            with cc5: c_ref  = st.text_input("DOI / Reference")
-            with cc6: c_who  = st.text_input("Researcher / Lab ", placeholder="e.g. Millhauser Lab")
+            with cc4: c_meth = st.selectbox("Method*", ["Mixed-Isotope ESEEM / DEER", "NMR", "XAS / EXAFS", "Cryo-EM / X-ray", "Native MS / FRET", "Other"])
+            with cc5: c_ref  = st.text_input("Mandatory DOI / Reference*", placeholder="e.g. 10.1016/...")
+            with cc6: c_who  = st.text_input("Researcher / Lab*", placeholder="e.g. Millhauser Lab")
             submit_cplx = st.form_submit_button("Submit Metal-Bridged Complex", type="primary")
         if submit_cplx:
-            if not c_a.strip() or not c_b.strip() or not c_ligs.strip(): st.warning("Please fill in Protein A, Protein B, and Shared Ligands.")
+            if not c_a.strip() or not c_b.strip() or not c_ligs.strip() or not c_ref.strip():
+                st.warning("Protein A, Protein B, Shared Ligands, and DOI/Reference are ALL required.")
+            elif ("ESEEM" in c_meth or "DEER" in c_meth) and (c_m in EPR_SILENT_IONS):
+                st.error(f"Bioinorganic Validation Error: `{c_m}` is diamagnetic (d10/d0) and **EPR-silent**! Choose NMR, XAS, Cryo-EM, or Native MS.")
             else:
-                entry = {"type":"complex","protein_a":c_a.strip().upper(),"protein_b":c_b.strip().upper(),"metal":c_m,"diseases":c_dis.strip() or "NDD","shared_ligands":c_ligs.strip(),"mechanism":c_mech.strip() or "Metal-bridged NDD complex","method":c_meth,"reference":c_ref.strip() or "Lab submission","submitted_by":c_who.strip() or "Researcher","date":datetime.date.today().isoformat()}
+                entry = {"type":"complex","protein_a":c_a.strip().upper(),"protein_b":c_b.strip().upper(),"metal":c_m,"diseases":c_dis.strip() or "NDD","shared_ligands":c_ligs.strip(),"mechanism":c_mech.strip() or "Metal-bridged NDD complex","method":c_meth,"reference":c_ref.strip(),"submitted_by":c_who.strip() or "Researcher","date":datetime.date.today().isoformat()}
                 if is_admin:
                     curations["complexes"].append(entry)
-                    _, msg = save_curations_to_github(curations, f"Confirm complex: {entry['protein_a']}-{entry['metal']}-{entry['protein_b']}")
+                    _, msg = save_curations_to_github(curations, f"Confirm complex: {entry['protein_a']}-{entry['metal']}-{entry['protein_b']}", actor=entry["submitted_by"], action="APPROVE_COMPLEX")
                     st.success(f"Published `{entry['protein_a']} – {entry['metal']} – {entry['protein_b']}`! {msg}")
                 else:
                     curations["pending"].append(entry)
-                    _, msg = save_curations_to_github(curations, f"Pending complex submission: {entry['protein_a']}-{entry['protein_b']}")
+                    _, msg = save_curations_to_github(curations, f"Pending complex submission: {entry['protein_a']}-{entry['protein_b']}", actor=entry["submitted_by"], action="SUBMIT_PENDING_COMPLEX")
                     st.info("Submitted complex to Pending Review Queue! " + msg)
 
     with sub_t3:
@@ -792,16 +1021,22 @@ with tab5:
                     item = pending_list.pop(int(idx_sel))
                     if item.get("type") == "complex": curations["complexes"].append(item)
                     else: curations["sites"].append(item)
-                    _, msg = save_curations_to_github(curations, "Approve community submission")
+                    _, msg = save_curations_to_github(curations, f"Approve pending {item.get('gene', item.get('protein_a'))}", actor="LabAdmin", action="ADMIN_APPROVE")
                     st.success(msg); st.rerun()
                 if ac2.button("🗑️ Reject & Delete Selected"):
-                    pending_list.pop(int(idx_sel))
-                    _, msg = save_curations_to_github(curations, "Remove rejected pending submission")
+                    item = pending_list.pop(int(idx_sel))
+                    _, msg = save_curations_to_github(curations, f"Reject pending {item.get('gene', item.get('protein_a'))}", actor="LabAdmin", action="ADMIN_REJECT")
                     st.warning("Removed. " + msg); st.rerun()
             else: st.caption("Enter your Lab Curator Admin PIN above to approve or reject pending items.")
 
         st.markdown("---")
-        st.markdown("#### 2. Auto-Discover Newly Published NDD Genes (Open Targets + UniProt + v4.1 AI)")
+        st.markdown("#### 2. Audit Log (Provenance & Rollback Trail)")
+        logs = curations.get("audit_log", [])
+        if logs: st.dataframe(pd.DataFrame(logs[::-1]), use_container_width=True, hide_index=True)
+        else: st.caption("No audit events logged yet.")
+
+        st.markdown("---")
+        st.markdown("#### 3. Auto-Discover Newly Published NDD Genes (Open Targets + UniProt + v4.1 AI)")
         if st.button("🔄 Scan Open Targets for Newly Added NDD Genes"):
             if not is_admin: st.warning("Enter your Lab Curator Admin PIN above to permanently commit newly discovered NDD genes.")
             else:
@@ -819,16 +1054,16 @@ with tab5:
                         except Exception: pass
                     added_pockets = []
                     for sym, dset in list(new_genes.items())[:25]:
-                        rg, pn, acc, seq, u_sites, comp, disulf = fetch_uniprot_full(sym)
+                        rg, pn, acc, seq, u_sites, comp, disulf, _, _ = fetch_uniprot_full(sym)
                         if not seq: continue
-                        bp = predict_sequence_probs(seq, disulf)
-                        _, fl = render_highlighted_html(seq, bp, 0.70)
-                        for pk in cluster_pockets(fl):
+                        bp, has_atc = predict_sequence_probs(seq, disulf)
+                        _, fl = render_highlighted_html(seq, bp, 0.70, offset=1, has_atcun=has_atc)
+                        for pk in cluster_pockets_consistent(fl, offset=1, has_atcun=has_atc):
                             if pk["Ligands_Found"] >= 3:
-                                added_pockets.append({"Gene":rg,"UniProt":acc,"Status":"Unstudied_Target","Diseases":",".join(sorted(dset)),"Compartment":comp,"Pred_Metal":pk["Pred_Metal"],"AI_Confidence (%)":pk["AI_Confidence (%)"],"Confidence_Tier":pk["Confidence_Tier"],"Ligands_Found":pk["Ligands_Found"],"Range":pk["Range"],"Donor_Geometry":pk["Donor_Geometry"],"Coordinating_Residues":pk["Coordinating_Residues"]})
+                                added_pockets.append({"Gene":rg,"UniProt":acc,"Status":"Uncurated_AI_Candidate","Family_CrossCheck":"Auto-synced Open Targets","Diseases":",".join(sorted(dset)),"Compartment":comp,"Pred_Metal":pk["Pred_Metal"],"AI_Confidence (%)":pk["AI_Confidence (%)"],"Confidence_Tier":pk["Confidence_Tier"],"Ligands_Found":pk["Ligands_Found"],"Range":pk["Range"],"Donor_Geometry":pk["Donor_Geometry"],"Coordinating_Residues":pk["Coordinating_Residues"]})
                     if added_pockets:
                         curations["auto_pockets"].extend(added_pockets)
-                        _, msg = save_curations_to_github(curations, f"Auto-sync {len(added_pockets)} new NDD pockets from Open Targets")
+                        _, msg = save_curations_to_github(curations, f"Auto-sync {len(added_pockets)} new NDD pockets from Open Targets", actor="LabAdmin", action="AUTO_SYNC")
                         st.success(f"Discovered {len(new_genes)} new NDD gene(s) and added {len(added_pockets)} predicted pocket(s)! {msg}")
                     else: st.info("Database is already up-to-date—no new high-confidence NDD genes (>= 0.50) found outside current atlas.")
 
@@ -866,7 +1101,7 @@ with tab6:
         <div class="nm-sci-num">MECHANISM 03 // MISFOLDING SWITCH</div>
         <div class="nm-sci-h">Loss of Protective Folding &amp; Aberrant Sites</div>
         <p class="nm-sci-p">
-          Healthy metal coordination can stabilize protective folds—for example, <b>PrP<sup>C</sup></b> coordinates <code>Cu2+</code> in a redox-silent 4N geometry and forms a long-range <i>cis</i>-tether (involving C-terminal <code>His176/177</code>) that suppresses neurotoxicity.
+          Healthy metal coordination can stabilize protective folds—for example, <b>PrP<sup>C</sup></b> coordinates <code>Cu2+</code> in a redox-silent 4N geometry and forms a long-range <i>cis</i>-tether (C-terminal <code>His177</code> in human P04156; <code>His176</code> in mouse) that suppresses neurotoxicity.
           Conversely, disease mutations or oxidative stress strip structural metals (such as ALS-mutant <b>SOD1</b> losing <code>Zn2+</code> and exposing <code>Cys111</code>), exposing hydrophobic cores and triggering aberrant disulfide-linked complexes.
         </p>
       </div>
@@ -884,7 +1119,8 @@ with tab6:
     st.markdown("#### Protective vs. Pathological Metal Coordination Across NDDs")
     mech_df = pd.DataFrame([
         {"Protein / Complex": "Aβ (1–42) + Cu2+/Cu+ & Zn2+", "Disease": "Alzheimer's (AD)", "Coordination Behavior": "Dynamic 3N1O Cu2+ <-> linear bis-His Cu+; tetrahedral Zn2+", "Pathological Consequence": "Catalytic ROS generation, toxic oligomers, rapid plaque precipitation"},
-        {"Protein / Complex": "PrP^C + Cu2+ (+ Aβ ternary)", "Disease": "Prion / AD", "Coordination Behavior": "Redox-silent 4N octarepeats + C-term His176/177 cis-tether", "Pathological Consequence": "Buffers Cu safely; bridges Aβ for Cu2+-dependent membrane transport"},
+        {"Protein / Complex": "Aβ (4–42) + Cu2+ (ATCUN)", "Disease": "Alzheimer's (AD)", "Coordination Behavior": "Phe4–Arg5–His6 4N square-planar ATCUN + His13/14 bis-His", "Pathological Consequence": "Femtomolar redox-silent Cu2+ buffering that resists ROS generation"},
+        {"Protein / Complex": "PrP^C + Cu2+ (+ Aβ ternary)", "Disease": "Prion / AD", "Coordination Behavior": "Redox-silent 4N octarepeats + C-term His177 (human) cis-tether", "Pathological Consequence": "Buffers Cu safely; bridges Aβ for Cu2+-dependent membrane transport"},
         {"Protein / Complex": "Tau (MTBD R2–R3) + Cu2+/Zn2+", "Disease": "AD / FTD", "Coordination Behavior": "His299, Cys322, His329, His330, Asp295", "Pathological Consequence": "Accelerates paired-helical filament aggregation & Zn-driven neurotoxicity"},
         {"Protein / Complex": "α-Synuclein + Cu2+/Fe2+", "Disease": "Parkinson's (PD)", "Coordination Behavior": "His50 & C-term Asp121 (N-acetylated in vivo)", "Pathological Consequence": "Catalyzes dopamine oxidation, Lewy body formation, and ferroptosis"},
         {"Protein / Complex": "SOD1 (Mutant) + Cu/Zn", "Disease": "ALS", "Coordination Behavior": "Loss of structural Zn2+ exposes Cys111", "Pathological Consequence": "Aberrant Cu coordination & disulfide-crosslinked motor-neuron toxicity"},
