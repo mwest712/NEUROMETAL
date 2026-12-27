@@ -40,8 +40,15 @@ h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 .nm-card { background: rgba(13, 18, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 12px; padding: 18px 22px; margin: 12px 0 16px 0; }
 .nm-card-title { font-family: 'Space Grotesk', sans-serif; font-size: 1.35rem; font-weight: 600; color: #F8FAFC; margin-bottom: 6px; }
 .nm-card-meta { font-family: 'JetBrains Mono', monospace; font-size: 0.80rem; color: #94A3B8; line-height: 1.6; }
+.nm-sci-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 16px 0 22px 0; }
+.nm-sci-card { background: rgba(13, 18, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.09); border-top: 2px solid #38BDF8; border-radius: 12px; padding: 18px 20px; }
+.nm-sci-num { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; color: #38BDF8; letter-spacing: 0.12em; margin-bottom: 6px; }
+.nm-sci-h { font-family: 'Space Grotesk', sans-serif; font-size: 1.12rem; font-weight: 600; color: #F8FAFC; margin-bottom: 8px; }
+.nm-sci-p { font-size: 0.90rem; color: #CBD5E1; line-height: 1.6; margin: 0; }
+.nm-frontier-box { background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(45, 212, 191, 0.30); border-left: 4px solid #2DD4BF; border-radius: 12px; padding: 18px 22px; margin: 16px 0; }
+.nm-dev-box { background: linear-gradient(135deg, rgba(56, 189, 248, 0.08), rgba(45, 212, 191, 0.06)); border: 1px solid rgba(56, 189, 248, 0.30); border-radius: 12px; padding: 18px 22px; margin-top: 24px; text-align: center; }
 .stTabs [data-baseweb="tab-list"] { gap: 6px; background: transparent; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 6px; margin-bottom: 14px; }
-.stTabs [data-baseweb="tab"] { background: transparent !important; border: 1px solid transparent !important; border-radius: 8px !important; color: #64748B !important; font-family: 'Space Grotesk', sans-serif !important; font-weight: 600 !important; font-size: 0.88rem !important; padding: 8px 12px !important; }
+.stTabs [data-baseweb="tab"] { background: transparent !important; border: 1px solid transparent !important; border-radius: 8px !important; color: #64748B !important; font-family: 'Space Grotesk', sans-serif !important; font-weight: 600 !important; font-size: 0.86rem !important; padding: 8px 11px !important; }
 .stTabs [aria-selected="true"] { background: rgba(255, 255, 255, 0.05) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; color: #F8FAFC !important; }
 .stButton > button { background: rgba(255, 255, 255, 0.03) !important; color: #CBD5E1 !important; border: 1px solid rgba(255, 255, 255, 0.10) !important; border-radius: 8px !important; font-family: 'JetBrains Mono', monospace !important; font-size: 0.78rem !important; transition: all 0.18s ease; }
 .stButton > button:hover { background: rgba(56, 189, 248, 0.10) !important; border-color: rgba(56, 189, 248, 0.45) !important; color: #F8FAFC !important; }
@@ -52,7 +59,7 @@ h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 </style>
 """, unsafe_allow_html=True)
 
-HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.4"}
+HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.6"}
 COORD_AAS = set("HCDEMYN")
 METALS = ["Cu", "Zn", "Fe", "Mn", "Mg", "Ca"]
 ION_STYLE = {
@@ -71,10 +78,8 @@ GH_REPO_FULL = "mwest712/NEUROMETAL"
 CURATION_FILE = "confirmed_curations.json"
 
 def get_secret(key, default=""):
-    try:
-        return str(st.secrets.get(key, default))
-    except Exception:
-        return default
+    try: return str(st.secrets.get(key, default))
+    except Exception: return default
 
 class Stage1Detector(nn.Module):
     def __init__(self, dim=480):
@@ -103,7 +108,6 @@ def load_models():
 @st.cache_data(ttl=60)
 def load_curations():
     default = {"sites": [], "complexes": [], "pending": [], "auto_pockets": []}
-    # Try fetching latest from GitHub first if token present, else local file
     tok = get_secret("GH_TOKEN")
     if tok:
         try:
@@ -113,21 +117,17 @@ def load_curations():
                 data = json.loads(base64.b64decode(r.json()["content"]).decode())
                 for k in default: data.setdefault(k, [])
                 return data
-        except Exception:
-            pass
+        except Exception: pass
     if os.path.exists(CURATION_FILE):
         try:
             data = json.load(open(CURATION_FILE))
             for k in default: data.setdefault(k, [])
             return data
-        except Exception:
-            pass
+        except Exception: pass
     return default
 
 def save_curations_to_github(data, commit_msg="Update confirmed NDD metal curations"):
-    # Always write locally so current session reflects immediately
-    with open(CURATION_FILE, "w") as f:
-        json.dump(data, f, indent=2)
+    with open(CURATION_FILE, "w") as f: json.dump(data, f, indent=2)
     tok = get_secret("GH_TOKEN")
     if not tok:
         load_curations.clear()
@@ -137,12 +137,10 @@ def save_curations_to_github(data, commit_msg="Update confirmed NDD metal curati
     try:
         r_get = requests.get(url, headers=hdrs, timeout=15)
         payload = {"message": commit_msg, "content": base64.b64encode(json.dumps(data, indent=2).encode()).decode()}
-        if r_get.status_code == 200:
-            payload["sha"] = r_get.json()["sha"]
+        if r_get.status_code == 200: payload["sha"] = r_get.json()["sha"]
         r_put = requests.put(url, headers=hdrs, json=payload, timeout=20)
         load_curations.clear()
-        if r_put.status_code in (200, 201):
-            return True, "Permanently saved to GitHub and live across NEUROMETAL!"
+        if r_put.status_code in (200, 201): return True, "Permanently saved to GitHub and live across NEUROMETAL!"
         return False, f"GitHub save error ({r_put.status_code}): {r_put.text[:150]}"
     except Exception as ex:
         load_curations.clear()
@@ -159,14 +157,11 @@ device, tokenizer, esm, m1_model, m2_model = load_models()
 curations = load_curations()
 base_atlas_df = load_base_atlas()
 
-# Merge any auto-discovered pockets into active atlas_df
 if curations.get("auto_pockets"):
-    auto_df = pd.DataFrame(curations["auto_pockets"])
-    atlas_df = pd.concat([base_atlas_df, auto_df], ignore_index=True).drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
+    atlas_df = pd.concat([base_atlas_df, pd.DataFrame(curations["auto_pockets"])], ignore_index=True).drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
 else:
     atlas_df = base_atlas_df.copy()
 
-# Mark any community/lab confirmed genes in atlas_df
 confirmed_genes_set = {str(s.get("gene", "")).upper() for s in curations.get("sites", [])}
 if confirmed_genes_set:
     atlas_df.loc[atlas_df["Gene"].str.upper().isin(confirmed_genes_set), "Status"] = "Confirmed_Community_Lab"
@@ -185,7 +180,6 @@ def classify_donor_geometry(aas):
     if o_c >= 3 and h_c <= 1: return "Carboxylate-rich (Fe/Mn/Mg/Ca)"
     return "Mixed-Donor Pocket"
 
-# 3D Visualizer helpers
 def parse_ligands_for_3d(ligand_str, seq=""):
     parsed = []
     for m in re.finditer(r"\b(His|Cys|Asp|Glu|Met|Tyr|Asn|Ala|[HCDEMYNA])(\d+)", ligand_str):
@@ -352,7 +346,6 @@ BASE_CURATED_EPR_DB = {
     "MT3": [("Zn2+, Cu+", "Confirmed (NMR/MS)", "Alpha & Beta domains", "Cys6, Cys8, Cys14, Cys16, Cys20, Cys22", "Swaps Cu safely with Abeta and alpha-synuclein")],
 }
 
-# Dynamically merge live community/lab confirmed sites into EPR DB
 CURATED_EPR_DB = {k: list(v) for k, v in BASE_CURATED_EPR_DB.items()}
 for s in curations.get("sites", []):
     g = str(s.get("gene", "")).strip().upper()
@@ -519,7 +512,7 @@ n_confirmed = len(curations.get("sites", [])) + len(curations.get("complexes", [
 st.markdown(f"""
 <div class="nm-nav">
   <div class="nm-brand"><span class="nm-mark"></span> {APP_NAME}</div>
-  <div class="nm-meta"><span class="nm-live-dot"></span> v4.4 LIVING DB · {device.upper()} · UCSC MILLHAUSER LAB</div>
+  <div class="nm-meta"><span class="nm-live-dot"></span> v4.6 LIVING DB · {device.upper()} · UCSC MILLHAUSER LAB</div>
 </div>
 <div class="nm-hero">
   <div class="nm-eyebrow">Computational Biometal Intelligence</div>
@@ -534,12 +527,13 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "01 · Protein & Disease Lookup",
     "02 · NDD Metallome Explorer",
     "03 · Sequence & Mutant Scanner",
     "04 · Complex Bridge [BETA]",
-    "05 · Update & Submit Discovery"
+    "05 · Update & Submit",
+    "06 · How Metals Accelerate NDDs"
 ])
 
 with tab1:
@@ -610,7 +604,6 @@ with tab1:
                 st.caption("`AI_Confidence (%)` = average AI certainty across **all** flagged coordinating ligands in the pocket.")
                 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
-                # Show confirmed metal-bridged complexes involving this protein
                 rel_cplx = [c for c in curations.get("complexes", []) if sym.upper() in (str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper()) or target_gene.upper() in (str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper())]
                 if rel_cplx:
                     st.markdown("**Confirmed Metal-Bridged Complexes Involving This Protein:**")
@@ -721,23 +714,16 @@ with tab4:
             with cB: st.markdown(f"**{rB[0]} Ligands**"); st.markdown(hB, unsafe_allow_html=True)
             if pairs: st.dataframe(pd.DataFrame(pairs).sort_values("Bridge_Confidence (%)", ascending=False).head(25), use_container_width=True, hide_index=True)
 
-# ==============================================================================
-# TAB 5: LIVING DATABASE — CONFIRM PREDICTIONS, ADD COMPLEXES, AUTO-SYNC NDDs
-# ==============================================================================
 with tab5:
     st.markdown("### ◆ Living Database: Confirm Predictions & Log New Discoveries")
     st.caption("Entries approved with your Lab Admin PIN go **live immediately** across Page 1, Explorer, and Complex Bridge. Submissions without a PIN enter the Pending Review queue.")
-
     admin_pin_secret = get_secret("ADMIN_PIN")
     entered_pin = st.text_input("Lab Curator Admin PIN (optional — leave blank to submit to Pending Review)", type="password")
     is_admin = bool(admin_pin_secret and entered_pin == admin_pin_secret)
-    if entered_pin and not is_admin:
-        st.error("PIN does not match ADMIN_PIN in Streamlit Secrets.")
-    elif is_admin:
-        st.success("🔓 Lab Curator Mode Active — submissions publish directly to GitHub!")
+    if entered_pin and not is_admin: st.error("PIN does not match ADMIN_PIN in Streamlit Secrets.")
+    elif is_admin: st.success("🔓 Lab Curator Mode Active — submissions publish directly to GitHub!")
 
     sub_t1, sub_t2, sub_t3 = st.tabs(["Confirm / Add Protein Metal Site", "Log New Metal-Bridged Complex", "Review Queue & Auto-Sync NDDs"])
-
     with sub_t1:
         with st.form("form_site"):
             sc1, sc2, sc3 = st.columns(3)
@@ -753,31 +739,17 @@ with tab5:
             with sc7: s_ref  = st.text_input("DOI / PMID / Lab Notebook Ref", placeholder="e.g. 10.1016/j.jbc.2025...")
             with sc8: s_who  = st.text_input("Researcher / Lab", placeholder="e.g. Millhauser Lab")
             submit_site = st.form_submit_button("Submit Confirmed Metal Site", type="primary")
-
         if submit_site:
-            if not s_gene.strip() or not s_lig.strip():
-                st.warning("Please fill in at least Gene Symbol and Coordinating Residues.")
+            if not s_gene.strip() or not s_lig.strip(): st.warning("Please fill in Gene Symbol and Coordinating Residues.")
             else:
-                entry = {
-                    "type": "site",
-                    "gene": s_gene.strip().upper(),
-                    "diseases": s_dis.strip() or "NDD",
-                    "metal": s_met,
-                    "region": s_reg.strip() or "Curated Site",
-                    "ligands": s_lig.strip(),
-                    "mechanism": s_mech.strip() or "Experimentally confirmed metal binding",
-                    "method": s_meth,
-                    "reference": s_ref.strip() or "Lab submission",
-                    "submitted_by": s_who.strip() or "Researcher",
-                    "date": datetime.date.today().isoformat()
-                }
+                entry = {"type":"site","gene":s_gene.strip().upper(),"diseases":s_dis.strip() or "NDD","metal":s_met,"region":s_reg.strip() or "Curated Site","ligands":s_lig.strip(),"mechanism":s_mech.strip() or "Experimentally confirmed metal binding","method":s_meth,"reference":s_ref.strip() or "Lab submission","submitted_by":s_who.strip() or "Researcher","date":datetime.date.today().isoformat()}
                 if is_admin:
                     curations["sites"].append(entry)
-                    ok, msg = save_curations_to_github(curations, f"Confirm metal site: {entry['gene']} ({entry['metal']})")
+                    _, msg = save_curations_to_github(curations, f"Confirm metal site: {entry['gene']} ({entry['metal']})")
                     st.success(f"Published `{entry['gene']}` ({entry['metal']})! {msg}")
                 else:
                     curations["pending"].append(entry)
-                    ok, msg = save_curations_to_github(curations, f"Pending site submission: {entry['gene']}")
+                    _, msg = save_curations_to_github(curations, f"Pending site submission: {entry['gene']}")
                     st.info(f"Submitted `{entry['gene']}` to Pending Review Queue! {msg}")
 
     with sub_t2:
@@ -794,38 +766,23 @@ with tab5:
             with cc5: c_ref  = st.text_input("DOI / Reference")
             with cc6: c_who  = st.text_input("Researcher / Lab ", placeholder="e.g. Millhauser Lab")
             submit_cplx = st.form_submit_button("Submit Metal-Bridged Complex", type="primary")
-
         if submit_cplx:
-            if not c_a.strip() or not c_b.strip() or not c_ligs.strip():
-                st.warning("Please fill in Protein A, Protein B, and Shared Ligands.")
+            if not c_a.strip() or not c_b.strip() or not c_ligs.strip(): st.warning("Please fill in Protein A, Protein B, and Shared Ligands.")
             else:
-                entry = {
-                    "type": "complex",
-                    "protein_a": c_a.strip().upper(),
-                    "protein_b": c_b.strip().upper(),
-                    "metal": c_m,
-                    "diseases": c_dis.strip() or "NDD",
-                    "shared_ligands": c_ligs.strip(),
-                    "mechanism": c_mech.strip() or "Metal-bridged NDD complex",
-                    "method": c_meth,
-                    "reference": c_ref.strip() or "Lab submission",
-                    "submitted_by": c_who.strip() or "Researcher",
-                    "date": datetime.date.today().isoformat()
-                }
+                entry = {"type":"complex","protein_a":c_a.strip().upper(),"protein_b":c_b.strip().upper(),"metal":c_m,"diseases":c_dis.strip() or "NDD","shared_ligands":c_ligs.strip(),"mechanism":c_mech.strip() or "Metal-bridged NDD complex","method":c_meth,"reference":c_ref.strip() or "Lab submission","submitted_by":c_who.strip() or "Researcher","date":datetime.date.today().isoformat()}
                 if is_admin:
                     curations["complexes"].append(entry)
-                    ok, msg = save_curations_to_github(curations, f"Confirm complex: {entry['protein_a']}-{entry['metal']}-{entry['protein_b']}")
+                    _, msg = save_curations_to_github(curations, f"Confirm complex: {entry['protein_a']}-{entry['metal']}-{entry['protein_b']}")
                     st.success(f"Published `{entry['protein_a']} – {entry['metal']} – {entry['protein_b']}`! {msg}")
                 else:
                     curations["pending"].append(entry)
-                    ok, msg = save_curations_to_github(curations, f"Pending complex submission: {entry['protein_a']}-{entry['protein_b']}")
+                    _, msg = save_curations_to_github(curations, f"Pending complex submission: {entry['protein_a']}-{entry['protein_b']}")
                     st.info("Submitted complex to Pending Review Queue! " + msg)
 
     with sub_t3:
         st.markdown("#### 1. Pending Community Submissions")
         pending_list = curations.get("pending", [])
-        if not pending_list:
-            st.caption("No pending submissions waiting for review.")
+        if not pending_list: st.caption("No pending submissions waiting for review.")
         else:
             st.dataframe(pd.DataFrame(pending_list), use_container_width=True, hide_index=True)
             if is_admin:
@@ -835,21 +792,18 @@ with tab5:
                     item = pending_list.pop(int(idx_sel))
                     if item.get("type") == "complex": curations["complexes"].append(item)
                     else: curations["sites"].append(item)
-                    ok, msg = save_curations_to_github(curations, "Approve community submission")
+                    _, msg = save_curations_to_github(curations, "Approve community submission")
                     st.success(msg); st.rerun()
                 if ac2.button("🗑️ Reject & Delete Selected"):
                     pending_list.pop(int(idx_sel))
-                    ok, msg = save_curations_to_github(curations, "Remove rejected pending submission")
+                    _, msg = save_curations_to_github(curations, "Remove rejected pending submission")
                     st.warning("Removed. " + msg); st.rerun()
-            else:
-                st.caption("Enter your Lab Curator Admin PIN above to approve or reject pending items.")
+            else: st.caption("Enter your Lab Curator Admin PIN above to approve or reject pending items.")
 
         st.markdown("---")
         st.markdown("#### 2. Auto-Discover Newly Published NDD Genes (Open Targets + UniProt + v4.1 AI)")
-        st.caption("Checks Open Targets live for any newly associated high-confidence NDD genes (score >= 0.50) not yet in NEUROMETAL, runs v4.1 AI prediction on them, and adds them automatically.")
         if st.button("🔄 Scan Open Targets for Newly Added NDD Genes"):
-            if not is_admin:
-                st.warning("Enter your Lab Curator Admin PIN above to permanently commit newly discovered NDD genes.")
+            if not is_admin: st.warning("Enter your Lab Curator Admin PIN above to permanently commit newly discovered NDD genes.")
             else:
                 with st.spinner("Scanning Open Targets & predicting new NDD metal pockets..."):
                     OT_URL = "https://api.platform.opentargets.org/api/v4/graphql"
@@ -861,8 +815,7 @@ with tab5:
                             rows_ot = (requests.post(OT_URL, json={"query":"""query($id:String!){disease(efoId:$id){associatedTargets(page:{size:200,index:0}){rows{target{approvedSymbol} score}}}}""","variables":{"id":hits[0]["id"]}}, timeout=20).json().get("data",{}).get("disease") or {}).get("associatedTargets",{}).get("rows",[])
                             for row in rows_ot:
                                 sym = row["target"]["approvedSymbol"].upper()
-                                if row["score"] >= 0.50 and sym not in GENE_TO_DISEASES:
-                                    new_genes.setdefault(sym, set()).add(tag)
+                                if row["score"] >= 0.50 and sym not in GENE_TO_DISEASES: new_genes.setdefault(sym, set()).add(tag)
                         except Exception: pass
                     added_pockets = []
                     for sym, dset in list(new_genes.items())[:25]:
@@ -872,24 +825,105 @@ with tab5:
                         _, fl = render_highlighted_html(seq, bp, 0.70)
                         for pk in cluster_pockets(fl):
                             if pk["Ligands_Found"] >= 3:
-                                added_pockets.append({
-                                    "Gene": rg, "UniProt": acc, "Status": "Unstudied_Target",
-                                    "Diseases": ",".join(sorted(dset)), "Compartment": comp,
-                                    "Pred_Metal": pk["Pred_Metal"], "AI_Confidence (%)": pk["AI_Confidence (%)"],
-                                    "Confidence_Tier": pk["Confidence_Tier"], "Ligands_Found": pk["Ligands_Found"],
-                                    "Range": pk["Range"], "Donor_Geometry": pk["Donor_Geometry"],
-                                    "Coordinating_Residues": pk["Coordinating_Residues"]
-                                })
+                                added_pockets.append({"Gene":rg,"UniProt":acc,"Status":"Unstudied_Target","Diseases":",".join(sorted(dset)),"Compartment":comp,"Pred_Metal":pk["Pred_Metal"],"AI_Confidence (%)":pk["AI_Confidence (%)"],"Confidence_Tier":pk["Confidence_Tier"],"Ligands_Found":pk["Ligands_Found"],"Range":pk["Range"],"Donor_Geometry":pk["Donor_Geometry"],"Coordinating_Residues":pk["Coordinating_Residues"]})
                     if added_pockets:
                         curations["auto_pockets"].extend(added_pockets)
-                        ok, msg = save_curations_to_github(curations, f"Auto-sync {len(added_pockets)} new NDD pockets from Open Targets")
+                        _, msg = save_curations_to_github(curations, f"Auto-sync {len(added_pockets)} new NDD pockets from Open Targets")
                         st.success(f"Discovered {len(new_genes)} new NDD gene(s) and added {len(added_pockets)} predicted pocket(s)! {msg}")
-                    else:
-                        st.info("Database is already up-to-date—no new high-confidence NDD genes (>= 0.50) found outside current atlas.")
+                    else: st.info("Database is already up-to-date—no new high-confidence NDD genes (>= 0.50) found outside current atlas.")
+
+# ==============================================================================
+# TAB 6: HOW METALS & PROTEIN COMPLEXES ACCELERATE NDDs + UNEXPLORED FRONTIER
+# ==============================================================================
+with tab6:
+    st.markdown("### ◆ How Metals Drive Harmful Protein Complexes & Accelerate Neurodegeneration")
+    st.markdown(
+        "In a healthy brain, transition metals like **Copper ($Cu^{2+}/Cu^+$)**, **Zinc ($Zn^{2+}$)**, **Iron ($Fe^{2+}/Fe^{3+}$)**, and **Manganese ($Mn^{2+}$)** "
+        "are essential cofactors for mitochondrial respiration, neurotransmitter synthesis, and antioxidant defense. "
+        "However, many proteins central to Alzheimer's, Parkinson's, ALS, and prion diseases are **intrinsically disordered**—meaning they lack rigid pockets and instead expose flexible Histidine, Cysteine, Aspartate, and Glutamate side chains. "
+        "When metal homeostasis or endosomal trafficking breaks down with age or mutation, these metals turn from vital cofactors into **accelerators of toxic protein complexes**."
+    )
+
+    st.markdown("""
+    <div class="nm-sci-grid">
+      <div class="nm-sci-card" style="border-top-color:#F59E0B;">
+        <div class="nm-sci-num">MECHANISM 01 // MOLECULAR GLUE</div>
+        <div class="nm-sci-h">Intermolecular Cross-Linking &amp; Oligomerization</div>
+        <p class="nm-sci-p">
+          Because a single <code>Cu2+</code> or <code>Zn2+</code> ion coordinates 4–6 donor atoms, it can bind side chains from <b>two separate protein molecules simultaneously</b> (forming intermolecular <code>His–Metal–His</code> bridges).
+          During synaptic firing, micromolar bursts of <code>Zn2+</code> and <code>Cu2+</code> cross-link soluble <b>Aβ</b>, <b>Tau</b>, and <b>α-synuclein</b> monomers—bypassing slow nucleation barriers and rapidly driving toxic soluble oligomers and amyloid fibrils.
+        </p>
+      </div>
+      <div class="nm-sci-card" style="border-top-color:#EF4444;">
+        <div class="nm-sci-num">MECHANISM 02 // OXIDATIVE STRESS</div>
+        <div class="nm-sci-h">Redox Cycling, ROS Generation &amp; Ferroptosis</div>
+        <p class="nm-sci-p">
+          Coordination geometry dictates whether a bound metal is safe or destructive. Flexible, distorted sites—such as <b>Aβ Component I</b> (<code>Asp1, His6, His13/14</code> switching to linear <code>Cu+ His13–His14</code>)—allow <code>Cu2+ ↔ Cu+</code> and <code>Fe3+ ↔ Fe2+</code> to redox-cycle continuously with cellular reductants and O<sub>2</sub>.
+          This generates destructive <b>reactive oxygen species (ROS)</b>, cross-links dityrosine aggregates, oxidizes neuronal membranes, and triggers iron-dependent <b>ferroptosis</b>.
+        </p>
+      </div>
+      <div class="nm-sci-card" style="border-top-color:#38BDF8;">
+        <div class="nm-sci-num">MECHANISM 03 // MISFOLDING SWITCH</div>
+        <div class="nm-sci-h">Loss of Protective Folding &amp; Aberrant Sites</div>
+        <p class="nm-sci-p">
+          Healthy metal coordination can stabilize protective folds—for example, <b>PrP<sup>C</sup></b> coordinates <code>Cu2+</code> in a redox-silent 4N geometry and forms a long-range <i>cis</i>-tether (involving C-terminal <code>His176/177</code>) that suppresses neurotoxicity.
+          Conversely, disease mutations or oxidative stress strip structural metals (such as ALS-mutant <b>SOD1</b> losing <code>Zn2+</code> and exposing <code>Cys111</code>), exposing hydrophobic cores and triggering aberrant disulfide-linked complexes.
+        </p>
+      </div>
+      <div class="nm-sci-card" style="border-top-color:#A855F7;">
+        <div class="nm-sci-num">MECHANISM 04 // TRAFFICKING &amp; pH</div>
+        <div class="nm-sci-h">Ternary Receptor Complexes &amp; Endosomal Release</div>
+        <p class="nm-sci-p">
+          Metals directly regulate protein–protein complexes at the synapse and inside endosomes—such as the <b>PrP<sup>C</sup>–Cu2+–Aβ</b> ternary complex that transports Aβ across the plasma membrane.
+          As complexes enter acidifying endosomes and lysosomes (<b>pH 7.4 → 5.5</b>), Histidine residues protonate and release bound metal ions, fueling localized intraneuronal aggregation, lysosomal stress, and cell-to-cell pathology spread.
+        </p>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("#### Protective vs. Pathological Metal Coordination Across NDDs")
+    mech_df = pd.DataFrame([
+        {"Protein / Complex": "Aβ (1–42) + Cu2+/Cu+ & Zn2+", "Disease": "Alzheimer's (AD)", "Coordination Behavior": "Dynamic 3N1O Cu2+ <-> linear bis-His Cu+; tetrahedral Zn2+", "Pathological Consequence": "Catalytic ROS generation, toxic oligomers, rapid plaque precipitation"},
+        {"Protein / Complex": "PrP^C + Cu2+ (+ Aβ ternary)", "Disease": "Prion / AD", "Coordination Behavior": "Redox-silent 4N octarepeats + C-term His176/177 cis-tether", "Pathological Consequence": "Buffers Cu safely; bridges Aβ for Cu2+-dependent membrane transport"},
+        {"Protein / Complex": "Tau (MTBD R2–R3) + Cu2+/Zn2+", "Disease": "AD / FTD", "Coordination Behavior": "His299, Cys322, His329, His330, Asp295", "Pathological Consequence": "Accelerates paired-helical filament aggregation & Zn-driven neurotoxicity"},
+        {"Protein / Complex": "α-Synuclein + Cu2+/Fe2+", "Disease": "Parkinson's (PD)", "Coordination Behavior": "His50 & C-term Asp121 (N-acetylated in vivo)", "Pathological Consequence": "Catalyzes dopamine oxidation, Lewy body formation, and ferroptosis"},
+        {"Protein / Complex": "SOD1 (Mutant) + Cu/Zn", "Disease": "ALS", "Coordination Behavior": "Loss of structural Zn2+ exposes Cys111", "Pathological Consequence": "Aberrant Cu coordination & disulfide-crosslinked motor-neuron toxicity"},
+    ])
+    st.dataframe(mech_df, use_container_width=True, hide_index=True)
+
+    st.markdown("""
+    <div class="nm-sci-grid">
+      <div class="nm-frontier-box" style="margin:0; border-left-color:#38BDF8; border-color:rgba(56,189,248,0.35);">
+        <div class="nm-sci-num" style="color:#38BDF8;">WHY THIS RESEARCH IS CRITICAL</div>
+        <div class="nm-sci-h">Precision Therapeutics Require Exact Coordination Maps</div>
+        <p class="nm-sci-p">
+          Broadly stripping metals from the brain with non-selective chelators causes severe toxicity because healthy enzymes (like SOD1, cytochrome <i>c</i> oxidase, and synaptic zinc signaling) rely on them.
+          Studying <b>which exact residues and coordination geometries</b> form harmful complexes reveals why one copper site is neuroprotective while another generates toxic ROS—enabling researchers to design <b>targeted peptidomimetics, coordination-locking ligands, or site-specific blockers</b> that stop disease progression without disturbing healthy metalloproteins.
+        </p>
+      </div>
+      <div class="nm-frontier-box" style="margin:0;">
+        <div class="nm-sci-num" style="color:#2DD4BF;">THE UNEXPLORED FRONTIER</div>
+        <div class="nm-sci-h">&gt;85% of NDD Metal–Protein Coordination Remains Unmapped</div>
+        <p class="nm-sci-p">
+          While decades of EPR, NMR, and XAS spectroscopy have mapped ~15–20 famous NDD proteins (Aβ, Tau, α-synuclein, PrP<sup>C</sup>, SOD1), <b>hundreds of genetically and pathologically linked NDD proteins remain virtually unexplored</b> for transition-metal binding.
+          Standard structural databases (like PDB/MetalPDB) rely on X-ray crystallography of rigid enzymes and miss <b>intrinsically disordered brain regions</b> and transient intermolecular metal bridges—making AI-guided prediction paired with magnetic resonance spectroscopy essential for uncovering the hidden metallobiology of neurodegeneration.
+        </p>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("""
+    <div class="nm-dev-box">
+      <div style="font-family:'JetBrains Mono',monospace; font-size:0.74rem; letter-spacing:0.14em; color:#38BDF8; text-transform:uppercase; margin-bottom:6px;">PLATFORM DEVELOPMENT &amp; ATTRIBUTION</div>
+      <div style="font-family:'Space Grotesk',sans-serif; font-size:1.15rem; font-weight:600; color:#F8FAFC;">
+        This app / device was developed by Michael West, Chemistry B.S., UCSC Class of 2029
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
 
 st.markdown("""
 <div class="nm-footer">
   <span>NEUROMETAL // Computational Biometal Platform</span>
-  <span>Built for Neurodegenerative Research · Millhauser Lab / UCSC</span>
+  <span>Developed by Michael West (Chemistry B.S., UCSC Class of 2029) · Millhauser Lab</span>
 </div>
 """, unsafe_allow_html=True)
