@@ -57,7 +57,7 @@ h1, h2, h3, .stMarkdown, label { color: #F1F5F9 !important; }
 </style>
 """, unsafe_allow_html=True)
 
-HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.2"}
+HEADERS = {"User-Agent": "NEUROMETAL-Platform/4.3"}
 COORD_AAS = set("HCDEMYN")
 METALS = ["Cu", "Zn", "Fe", "Mn", "Mg", "Ca"]
 ION_STYLE = {
@@ -71,7 +71,6 @@ ION_STYLE = {
 METAL_HEX = {"Cu": "#F59E0B", "Zn": "#38BDF8", "Fe": "#EF4444", "Mn": "#A855F7", "Mg": "#10B981", "Ca": "#EAB308"}
 AA3_MAP = {"H":"HIS","C":"CYS","D":"ASP","E":"GLU","M":"MET","Y":"TYR","N":"ASN","A":"ALA"}
 AA1_MAP = {"HIS":"H","CYS":"C","ASP":"D","GLU":"E","MET":"M","TYR":"Y","ASN":"N","ALA":"A","His":"H","Cys":"C","Asp":"D","Glu":"E","Met":"M","Tyr":"Y","Asn":"N","Ala":"A"}
-DONOR_ATOMS = {"H":"NE2","C":"SG","D":"OD1","E":"OE1","M":"SD","Y":"OH","N":"OD1","A":"O"}
 
 class Stage1Detector(nn.Module):
     def __init__(self, dim=480):
@@ -99,8 +98,11 @@ def load_models():
 
 @st.cache_data
 def load_atlas():
-    df = pd.read_csv("ndd_atlas_v4_1.csv")
-    return df.drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
+    df = pd.read_csv("ndd_atlas_v4_1.csv").drop_duplicates(subset=["UniProt", "Range"]).reset_index(drop=True)
+    # Clean overly broad non-genetic HD drug-target overlaps
+    df.loc[df["Gene"].isin(["SLC6A2", "SLC6A3"]), "Diseases"] = "PD"
+    df.loc[df["Gene"] == "SLC6A4", "Diseases"] = "AD,PD"
+    return df
 
 device, tokenizer, esm, m1_model, m2_model = load_models()
 atlas_df = load_atlas()
@@ -119,121 +121,65 @@ def classify_donor_geometry(aas):
     if o_c >= 3 and h_c <= 1: return "Carboxylate-rich (Fe/Mn/Mg/Ca)"
     return "Mixed-Donor Pocket"
 
-# ==============================================================================
-# 3D GENERATIVE COORDINATION COMPLEX + ALPHAFOLD CONTEXT ENGINE
-# ==============================================================================
+# 3D Visualizer helpers
 def parse_ligands_for_3d(ligand_str, seq=""):
     parsed = []
-    # Match patterns like H6, Cys322, His13, D1(Cu), Asp1, Met1
     for m in re.finditer(r"\b(His|Cys|Asp|Glu|Met|Tyr|Asn|Ala|[HCDEMYNA])(\d+)", ligand_str):
-        aa_tok, num = m.group(1), int(m.group(2))
-        aa1 = AA1_MAP.get(aa_tok, aa_tok)
-        if not any(x[1] == num for x in parsed):
-            parsed.append((aa1, num))
-    # Fallback: scan sequence if string was descriptive (like octarepeats)
+        aa1 = AA1_MAP.get(m.group(1), m.group(1))
+        num = int(m.group(2))
+        if not any(x[1] == num for x in parsed): parsed.append((aa1, num))
     if not parsed and seq:
         for i, ch in enumerate(seq):
-            if ch in ("H", "C"):
-                parsed.append((ch, i + 1))
-            if len(parsed) >= 4:
-                break
+            if ch in ("H", "C"): parsed.append((ch, i + 1))
+            if len(parsed) >= 4: break
     return parsed[:6]
 
 def basis_from_dir(u):
     u = u / np.linalg.norm(u)
     ref = np.array([0.0, 0.0, 1.0]) if abs(u[2]) < 0.85 else np.array([1.0, 0.0, 0.0])
     v = np.cross(u, ref); v = v / np.linalg.norm(v)
-    w = np.cross(u, v)
-    return u, v, w
+    return u, v, np.cross(u, v)
 
 def build_generative_complex_pdb(metal_sym, ligands):
-    """Generates an idealized 3D atomistic PDB of the metal ion & coordinating side chains."""
     n = len(ligands)
-    if n == 0:
-        return "", [], "No ligands parsed"
-    if n == 2:
-        dirs = [np.array([1,0,0.]), np.array([-1,0,0.])]
-        geom_name = "Linear (2-Coord)"
-    elif n == 3:
-        dirs = [np.array([1,0,0.]), np.array([-0.5,0.866,0.]), np.array([-0.5,-0.866,0.])]
-        geom_name = "Trigonal Planar (3-Coord)"
-    elif n == 4 and metal_sym == "Cu":
-        dirs = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.])]
-        geom_name = "Square Planar / 3N1O (Cu2+)"
+    if n == 0: return "", [], "No ligands"
+    if n == 2: dirs, geom_name = [np.array([1,0,0.]), np.array([-1,0,0.])], "Linear (2-Coord)"
+    elif n == 3: dirs, geom_name = [np.array([1,0,0.]), np.array([-0.5,0.866,0.]), np.array([-0.5,-0.866,0.])], "Trigonal Planar (3-Coord)"
+    elif n == 4 and metal_sym == "Cu": dirs, geom_name = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.])], "Square Planar / 3N1O (Cu2+)"
     elif n == 4:
         s3 = 1.0 / math.sqrt(3.0)
-        dirs = [np.array([s3,s3,s3]), np.array([s3,-s3,-s3]), np.array([-s3,s3,-s3]), np.array([-s3,-s3,s3])]
-        geom_name = "Tetrahedral (4-Coord)"
-    elif n == 5:
-        dirs = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.]), np.array([0,0,1.])]
-        geom_name = "Square Pyramidal (5-Coord)"
-    else:
-        dirs = [np.array([1,0,0.]), np.array([-1,0,0.]), np.array([0,1,0.]), np.array([0,-1,0.]), np.array([0,0,1.]), np.array([0,0,-1.])]
-        geom_name = "Octahedral (6-Coord)"
+        dirs, geom_name = [np.array([s3,s3,s3]), np.array([s3,-s3,-s3]), np.array([-s3,s3,-s3]), np.array([-s3,-s3,s3])], "Tetrahedral (4-Coord)"
+    elif n == 5: dirs, geom_name = [np.array([1,0,0.]), np.array([0,1,0.]), np.array([-1,0,0.]), np.array([0,-1,0.]), np.array([0,0,1.])], "Square Pyramidal (5-Coord)"
+    else: dirs, geom_name = [np.array([1,0,0.]), np.array([-1,0,0.]), np.array([0,1,0.]), np.array([0,-1,0.]), np.array([0,0,1.]), np.array([0,0,-1.])], "Octahedral (6-Coord)"
 
-    lines = []
-    atom_id = 1
-    donor_coords = []
-
+    lines, atom_id, donor_coords = [], 1, []
     def add_atom(aname, res3, chain, rnum, xyz, elem, rec="ATOM  "):
         nonlocal atom_id
         x, y, z = xyz
         lines.append(f"{rec}{atom_id:5d} {aname:<4s} {res3:3s} {chain}{rnum:4d}    {x:8.3f}{y:8.3f}{z:8.3f}  1.00 90.00          {elem:>2s}")
         atom_id += 1
 
-    for idx, ((aa1, rnum), u_raw) in enumerate(zip(ligands, dirs)):
+    for (aa1, rnum), u_raw in zip(ligands, dirs):
         u, v, w = basis_from_dir(u_raw)
         res3 = AA3_MAP.get(aa1, "HIS")
-        bond_len = 2.28 if aa1 in ("C", "M") else 2.04
-        p_don = u * bond_len
+        p_don = u * (2.28 if aa1 in ("C", "M") else 2.04)
         donor_coords.append((p_don, f"{aa1}{rnum}"))
-
-        if aa1 == "H":  # Imidazole ring extending outward
-            ne2 = p_don
-            ce1 = ne2 + 1.32*(0.55*u + 0.83*v)
-            nd1 = ce1 + 1.33*(0.90*u - 0.43*v)
-            cg  = nd1 + 1.37*(0.40*u - 0.91*v)
-            cd2 = ne2 + 1.37*(0.65*u - 0.76*v)
-            cb  = cg  + 1.50*u
-            ca  = cb  + 1.52*(0.8*u + 0.6*w)
-            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("ND1",nd1,"N"),("CE1",ce1,"C"),("NE2",ne2,"N"),("CD2",cd2,"C")]:
-                add_atom(nm, res3, "A", rnum, pt, el)
+        if aa1 == "H":
+            ne2 = p_don; ce1 = ne2 + 1.32*(0.55*u + 0.83*v); nd1 = ce1 + 1.33*(0.90*u - 0.43*v); cg = nd1 + 1.37*(0.40*u - 0.91*v); cd2 = ne2 + 1.37*(0.65*u - 0.76*v); cb = cg + 1.50*u; ca = cb + 1.52*(0.8*u + 0.6*w)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("ND1",nd1,"N"),("CE1",ce1,"C"),("NE2",ne2,"N"),("CD2",cd2,"C")]: add_atom(nm, res3, "A", rnum, pt, el)
         elif aa1 == "C":
-            sg = p_don
-            cb = sg + 1.81*(0.92*u + 0.39*v)
-            ca = cb + 1.52*(0.85*u - 0.52*w)
-            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("SG",sg,"S")]:
-                add_atom(nm, res3, "A", rnum, pt, el)
+            sg = p_don; cb = sg + 1.81*(0.92*u + 0.39*v); ca = cb + 1.52*(0.85*u - 0.52*w)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("SG",sg,"S")]: add_atom(nm, res3, "A", rnum, pt, el)
         elif aa1 in ("D", "E"):
-            od1 = p_don
-            cg  = od1 + 1.26*(0.88*u + 0.47*v)
-            od2 = cg  + 1.26*(-0.35*u + 0.93*v)
-            cb  = cg  + 1.52*u
-            ca  = cb  + 1.52*(0.85*u + 0.52*w)
+            od1 = p_don; cg = od1 + 1.26*(0.88*u + 0.47*v); od2 = cg + 1.26*(-0.35*u + 0.93*v); cb = cg + 1.52*u; ca = cb + 1.52*(0.85*u + 0.52*w)
             d1, d2, c_at = ("OD1","OD2","CG") if aa1=="D" else ("OE1","OE2","CD")
-            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),(c_at,cg,"C"),(d1,od1,"O"),(d2,od2,"O")]:
-                add_atom(nm, res3, "A", rnum, pt, el)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),(c_at,cg,"C"),(d1,od1,"O"),(d2,od2,"O")]: add_atom(nm, res3, "A", rnum, pt, el)
         elif aa1 == "M":
-            sd = p_don
-            ce = sd + 1.80*(0.3*u + 0.95*v)
-            cg = sd + 1.80*(0.85*u - 0.52*v)
-            cb = cg + 1.52*u
-            ca = cb + 1.52*(0.85*u + 0.52*w)
-            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("SD",sd,"S"),("CE",ce,"C")]:
-                add_atom(nm, res3, "A", rnum, pt, el)
-        else:  # Y / N / A fallback
-            oh = p_don
-            cz = oh + 1.38*u
-            ce1 = cz + 1.39*(0.5*u + 0.86*v)
-            ce2 = cz + 1.39*(0.5*u - 0.86*v)
-            cd1 = ce1 + 1.39*u
-            cd2 = ce2 + 1.39*u
-            cg = cd1 + 1.39*(0.5*u - 0.86*v)
-            cb = cg + 1.51*u
-            ca = cb + 1.52*(0.85*u + 0.52*w)
-            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("CD1",cd1,"C"),("CD2",cd2,"C"),("CE1",ce1,"C"),("CE2",ce2,"C"),("CZ",cz,"C"),("OH",oh,"O")]:
-                add_atom(nm, res3, "A", rnum, pt, el)
-
+            sd = p_don; ce = sd + 1.80*(0.3*u + 0.95*v); cg = sd + 1.80*(0.85*u - 0.52*v); cb = cg + 1.52*u; ca = cb + 1.52*(0.85*u + 0.52*w)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("SD",sd,"S"),("CE",ce,"C")]: add_atom(nm, res3, "A", rnum, pt, el)
+        else:
+            oh = p_don; cz = oh + 1.38*u; ce1 = cz + 1.39*(0.5*u + 0.86*v); ce2 = cz + 1.39*(0.5*u - 0.86*v); cd1 = ce1 + 1.39*u; cd2 = ce2 + 1.39*u; cg = cd1 + 1.39*(0.5*u - 0.86*v); cb = cg + 1.51*u; ca = cb + 1.52*(0.85*u + 0.52*w)
+            for nm, pt, el in [("CA",ca,"C"),("CB",cb,"C"),("CG",cg,"C"),("CD1",cd1,"C"),("CD2",cd2,"C"),("CE1",ce1,"C"),("CE2",ce2,"C"),("CZ",cz,"C"),("OH",oh,"O")]: add_atom(nm, res3, "A", rnum, pt, el)
     m_elem = metal_sym.upper()
     lines.append(f"HETATM{atom_id:5d} {m_elem:<4s} {m_elem:3s} M 999    {0.0:8.3f}{0.0:8.3f}{0.0:8.3f}  1.00 99.00          {m_elem:>2s}")
     return "\n".join(lines), donor_coords, geom_name
@@ -241,59 +187,37 @@ def build_generative_complex_pdb(metal_sym, ligands):
 @st.cache_data(ttl=3600)
 def fetch_alphafold_pdb(acc, is_abeta42=False):
     target_acc = "P05067" if is_abeta42 else acc
-    if not target_acc or target_acc == "N/A":
-        return ""
+    if not target_acc or target_acc == "N/A": return ""
     try:
         ra = requests.get(f"https://alphafold.ebi.ac.uk/api/prediction/{target_acc}", headers=HEADERS, timeout=15)
-        if not (ra.ok and ra.json() and ra.json()[0].get("pdbUrl")):
-            return ""
+        if not (ra.ok and ra.json() and ra.json()[0].get("pdbUrl")): return ""
         rp = requests.get(ra.json()[0]["pdbUrl"], headers=HEADERS, timeout=20)
-        if not rp.ok:
-            return ""
-        if not is_abeta42:
-            return rp.text
-        # Slice APP residues 672-713 and renumber 1-42 for ABETA42
+        if not rp.ok: return ""
+        if not is_abeta42: return rp.text
         sliced = []
         for line in rp.text.splitlines():
             if line.startswith("ATOM  "):
                 try:
-                    rnum = int(line[22:26].strip())
-                    if 672 <= rnum <= 713:
-                        new_r = rnum - 671
-                        sliced.append(line[:22] + f"{new_r:4d}" + line[26:])
-                except Exception:
-                    pass
+                    rn = int(line[22:26].strip())
+                    if 672 <= rn <= 713: sliced.append(line[:22] + f"{rn-671:4d}" + line[26:])
+                except Exception: pass
         return "\n".join(sliced)
-    except Exception:
-        return ""
+    except Exception: return ""
 
 def render_3d_py3dmol(pdb_str, metal_sym, donor_coords, mode="complex", res_nums=None):
     view = py3Dmol.view(width=820, height=440)
     view.setBackgroundColor("#080C17")
     m_color = METAL_HEX.get(metal_sym, "#F59E0B")
-
     if mode == "complex":
         view.addModel(pdb_str, "pdb")
         view.setStyle({"chain": "A"}, {"stick": {"colorscheme": "slateCarbon", "radius": 0.22}})
         view.setStyle({"chain": "M"}, {"sphere": {"color": m_color, "radius": 0.85}})
         for pt, lbl in donor_coords:
-            view.addCylinder({
-                "start": {"x": 0.0, "y": 0.0, "z": 0.0},
-                "end": {"x": float(pt[0]), "y": float(pt[1]), "z": float(pt[2])},
-                "radius": 0.09, "color": m_color, "dashed": True, "fromCap": 1, "toCap": 1
-            })
-            view.addLabel(lbl, {
-                "position": {"x": float(pt[0]*1.9), "y": float(pt[1]*1.9), "z": float(pt[2]*1.9)},
-                "backgroundColor": "#0F172A", "backgroundOpacity": 0.8,
-                "fontColor": "#F8FAFC", "fontSize": 12, "borderColor": m_color, "borderThickness": 1
-            })
-        view.addLabel(metal_sym, {
-            "position": {"x": 0.0, "y": 1.15, "z": 0.0},
-            "backgroundColor": m_color, "fontColor": "#05070E", "fontSize": 13, "bold": True
-        })
+            view.addCylinder({"start":{"x":0.0,"y":0.0,"z":0.0},"end":{"x":float(pt[0]),"y":float(pt[1]),"z":float(pt[2])},"radius":0.09,"color":m_color,"dashed":True,"fromCap":1,"toCap":1})
+            view.addLabel(lbl, {"position":{"x":float(pt[0]*1.9),"y":float(pt[1]*1.9),"z":float(pt[2]*1.9)},"backgroundColor":"#0F172A","backgroundOpacity":0.8,"fontColor":"#F8FAFC","fontSize":12,"borderColor":m_color,"borderThickness":1})
+        view.addLabel(metal_sym, {"position":{"x":0.0,"y":1.15,"z":0.0},"backgroundColor":m_color,"fontColor":"#05070E","fontSize":13,"bold":True})
         view.zoomTo()
     else:
-        # Full AlphaFold protein context + placed metal ion at tightest core centroid
         res_nums = res_nums or []
         donor_pts = []
         for line in pdb_str.splitlines():
@@ -302,36 +226,24 @@ def render_3d_py3dmol(pdb_str, metal_sym, donor_coords, mode="complex", res_nums
                     rn = int(line[22:26].strip())
                     if rn in res_nums and line[12:16].strip() in ("NE2","ND1","SG","OD1","OE1","SD","OH","CA"):
                         donor_pts.append((rn, line[12:16].strip(), np.array([float(line[30:38]), float(line[38:46]), float(line[46:54])])))
-                except Exception:
-                    pass
-        # Prefer sidechain donor atoms over CA
+                except Exception: pass
         best_pts = {}
         for rn, aname, pt in donor_pts:
-            if rn not in best_pts or aname != "CA":
-                best_pts[rn] = pt
+            if rn not in best_pts or aname != "CA": best_pts[rn] = pt
         pts_list = list(best_pts.values())
         if pts_list:
             center = np.mean(pts_list[:4], axis=0)
-            m_line = f"\nHETATM99999 {metal_sym:<4s} {metal_sym:3s} M 999    {center[0]:8.3f}{center[1]:8.3f}{center[2]:8.3f}  1.00 99.00          {metal_sym:>2s}"
-            pdb_with_m = pdb_str + m_line
-        else:
-            center, pdb_with_m = None, pdb_str
-
+            pdb_with_m = pdb_str + f"\nHETATM99999 {metal_sym:<4s} {metal_sym:3s} M 999    {center[0]:8.3f}{center[1]:8.3f}{center[2]:8.3f}  1.00 99.00          {metal_sym:>2s}"
+        else: center, pdb_with_m = None, pdb_str
         view.addModel(pdb_with_m, "pdb")
         view.setStyle({"chain": "A"}, {"cartoon": {"color": "#475569", "opacity": 0.85}})
-        if res_nums:
-            view.setStyle({"chain": "A", "resi": res_nums}, {"cartoon": {"color": m_color}, "stick": {"colorscheme": "Jmol", "radius": 0.25}})
+        if res_nums: view.setStyle({"chain": "A", "resi": res_nums}, {"cartoon": {"color": m_color}, "stick": {"colorscheme": "Jmol", "radius": 0.25}})
         if center is not None:
             view.setStyle({"chain": "M"}, {"sphere": {"color": m_color, "radius": 1.4}})
             for pt in pts_list[:4]:
-                view.addCylinder({
-                    "start": {"x": float(center[0]), "y": float(center[1]), "z": float(center[2])},
-                    "end": {"x": float(pt[0]), "y": float(pt[1]), "z": float(pt[2])},
-                    "radius": 0.14, "color": m_color, "dashed": True
-                })
+                view.addCylinder({"start":{"x":float(center[0]),"y":float(center[1]),"z":float(center[2])},"end":{"x":float(pt[0]),"y":float(pt[1]),"z":float(pt[2])},"radius":0.14,"color":m_color,"dashed":True})
             view.zoomTo({"resi": res_nums})
-        else:
-            view.zoomTo()
+        else: view.zoomTo()
     components.html(view._make_html(), height=455)
 
 CURATED_EPR_DB = {
@@ -381,10 +293,37 @@ CURATED_EPR_DB = {
 CURATED_DISEASE_TAGS = {
     "APP":"AD","ABETA42":"AD","MAPT":"AD, FTD","SNCA":"PD, DLB, MSA","PRNP":"Prion, AD","SOD1":"ALS",
     "HTT":"HD","TARDBP":"ALS, FTD","FUS":"ALS, FTD","PRKN":"PD","SLC31A1":"PD","MT3":"AD, PD, HD",
-    "NOX4":"AD","ELOVL7":"PD","PIKFYVE":"AD, PD","UNC13A":"ALS","QPCT":"AD, PD","CP":"NBIA, AD, PD"
+    "NOX4":"AD","ELOVL7":"PD","PIKFYVE":"AD, PD","UNC13A":"ALS","QPCT":"AD, PD","CP":"NBIA, AD, PD",
+    "SLC6A3":"PD","SLC6A2":"PD","SLC6A4":"AD, PD"
 }
 SEQ_CACHE = {"ABETA42": ("Abeta 1-42 Peptide (APP 672-713)", "P05067_Abeta", "DAEFRHDSGYEVHHQKLVFFAEDVGSNKGAIIGLMVGGVVIA")}
-DISEASE_MAP = {"All NDDs": None, "Alzheimer's Disease (AD)": "AD", "Parkinson's Disease (PD)": "PD", "ALS / FTD": "ALS|FTD", "Huntington's Disease (HD)": "HD", "Prion Disease": "Prion", "NBIA": "NBIA"}
+DISEASE_MAP = {
+    "All NDDs": None,
+    "Alzheimer's Disease (AD)": {"AD"},
+    "Parkinson's Disease (PD)": {"PD"},
+    "ALS / FTD": {"ALS", "FTD"},
+    "Huntington's Disease (HD)": {"HD"},
+    "Prion Disease": {"Prion"},
+    "NBIA": {"NBIA"},
+}
+
+# Build exact bidirectional Gene <-> Disease mapping
+GENE_TO_DISEASES = {}
+for _, row in atlas_df.iterrows():
+    g = str(row["Gene"]).strip().upper()
+    tags = {t.strip() for t in str(row["Diseases"]).split(",") if t.strip()}
+    GENE_TO_DISEASES.setdefault(g, set()).update(tags)
+for g, dt in CURATED_DISEASE_TAGS.items():
+    # Override curated/cleaned mappings cleanly for known false overlaps
+    if g in ("SLC6A2", "SLC6A3", "SLC6A4"):
+        GENE_TO_DISEASES[g] = {x.strip() for x in dt.split(",") if x.strip()}
+    else:
+        GENE_TO_DISEASES.setdefault(g, set()).update(x.strip() for x in dt.split(",") if x.strip())
+for g in CURATED_EPR_DB:
+    GENE_TO_DISEASES.setdefault(g, set())
+
+ALL_GENES = sorted(GENE_TO_DISEASES.keys())
+ALL_PROT_PLACEHOLDER = "-- All Proteins (Unlock Diseases) --"
 
 @st.cache_data(ttl=3600)
 def fetch_uniprot_full(gene_or_acc):
@@ -434,14 +373,10 @@ def predict_sequence_probs(seq, disulf_list=None):
         p_ion = torch.softmax(m2_model(emb), dim=-1).cpu().numpy()
         for j, aa in enumerate(chunk):
             gi = start + j
-            if gi in disulf_idx:
-                pm, ion, i_probs = 0.0, "None", [0.0]*6
+            if gi in disulf_idx: pm, ion, i_probs = 0.0, "None", [0.0]*6
             else:
-                pm = float(p_bin[j])
-                i_probs = [float(x) for x in p_ion[j]]
-                ion = METALS[int(np.argmax(p_ion[j]))]
-            if gi not in best_pos or pm > best_pos[gi][0]:
-                best_pos[gi] = (pm, aa, ion, i_probs)
+                pm = float(p_bin[j]); i_probs = [float(x) for x in p_ion[j]]; ion = METALS[int(np.argmax(p_ion[j]))]
+            if gi not in best_pos or pm > best_pos[gi][0]: best_pos[gi] = (pm, aa, ion, i_probs)
         if start + 1000 >= len(seq): break
     return best_pos
 
@@ -450,16 +385,14 @@ def render_legend_html():
     return "<div class='nm-legend'><span style='color:#64748B; padding-top:2px;'>ION KEY</span> " + " ".join(pills) + "</div>"
 
 def render_highlighted_html(seq, best_pos, thresh):
-    parts = ["<div class='nm-seq'>"]
-    flagged = {}
+    parts, flagged = ["<div class='nm-seq'>"], {}
     for i, aa in enumerate(seq):
         pm, _, ion, _ = best_pos[i]
         if pm >= thresh and aa in COORD_AAS:
             bg, bdr, fg = ION_STYLE.get(ion, ("rgba(148,163,184,0.15)", "#64748B", "#F8FAFC"))
             parts.append(f"<span title='{aa}{i+1} · {ion} ({100*pm:.1f}%)' style='background:{bg}; border:1px solid {bdr}; color:{fg}; font-weight:600; padding:1px 5px; margin:0 2px; border-radius:4px;'>{aa}{i+1}:{ion}</span>")
             flagged[i] = (pm, aa, ion)
-        else:
-            parts.append(html.escape(aa))
+        else: parts.append(html.escape(aa))
     parts.append("</div>")
     return "".join(parts), flagged
 
@@ -483,21 +416,50 @@ def cluster_pockets(flagged):
             pockets.append({"Range": f"{cl[0]+1}-{cl[-1]+1}", "Pred_Metal": max(isc, key=isc.get), "AI_Confidence (%)": avg_pct, "Confidence_Tier": get_tier(avg_pct), "Ligands_Found": len(cl), "Donor_Geometry": classify_donor_geometry(aas), "Coordinating_Residues": ", ".join(labs[:10]) + ("..." if len(labs)>10 else "")})
     return pockets
 
-def get_gene_choices(disease_label="All NDDs"):
-    all_g = set(atlas_df["Gene"].dropna().unique()) | set(CURATED_EPR_DB.keys()) | set(CURATED_DISEASE_TAGS.keys())
-    code = DISEASE_MAP.get(disease_label)
-    if code:
-        matched = set(atlas_df[atlas_df["Diseases"].str.contains(code, na=False)]["Gene"].dropna().unique())
-        for g, dt in CURATED_DISEASE_TAGS.items():
-            if any(c in dt for c in code.split("|")): matched.add(g)
-        return sorted(matched) + sorted(all_g - matched)
-    return sorted(all_g)
+def get_compatible_genes(disease_label):
+    codes = DISEASE_MAP.get(disease_label)
+    if not codes:
+        return ALL_GENES
+    return sorted([g for g in ALL_GENES if codes & GENE_TO_DISEASES.get(g, set())])
+
+def get_compatible_diseases(gene_symbol):
+    if not gene_symbol or gene_symbol == ALL_PROT_PLACEHOLDER or gene_symbol.upper() not in GENE_TO_DISEASES:
+        return list(DISEASE_MAP.keys())
+    g_tags = GENE_TO_DISEASES[gene_symbol.upper()]
+    compat = ["All NDDs"]
+    for d_lbl, codes in DISEASE_MAP.items():
+        if codes and (codes & g_tags):
+            compat.append(d_lbl)
+    return compat
+
+# Bidirectional callbacks
+def on_disease_change():
+    d = st.session_state["nm_dis"]
+    p = st.session_state["nm_prot"]
+    compat_p = get_compatible_genes(d)
+    if p != ALL_PROT_PLACEHOLDER and p not in compat_p:
+        st.session_state["nm_prot"] = compat_p[0] if compat_p else ALL_PROT_PLACEHOLDER
+
+def on_protein_change():
+    p = st.session_state["nm_prot"]
+    d = st.session_state["nm_dis"]
+    if p == ALL_PROT_PLACEHOLDER:
+        st.session_state["nm_dis"] = "All NDDs"
+    else:
+        compat_d = get_compatible_diseases(p)
+        if d not in compat_d:
+            st.session_state["nm_dis"] = "All NDDs"
+
+def reset_filters():
+    st.session_state["nm_dis"] = "All NDDs"
+    st.session_state["nm_prot"] = ALL_PROT_PLACEHOLDER
+    st.session_state["custom_gene_input"] = ""
 
 n_genes, n_pockets = atlas_df["Gene"].nunique(), len(atlas_df)
 st.markdown(f"""
 <div class="nm-nav">
   <div class="nm-brand"><span class="nm-mark"></span> {APP_NAME}</div>
-  <div class="nm-meta"><span class="nm-live-dot"></span> v4.2 ENGINE · {device.upper()} · UCSC MILLHAUSER LAB</div>
+  <div class="nm-meta"><span class="nm-live-dot"></span> v4.3 ENGINE · {device.upper()} · UCSC MILLHAUSER LAB</div>
 </div>
 <div class="nm-hero">
   <div class="nm-eyebrow">Computational Biometal Intelligence</div>
@@ -523,96 +485,118 @@ with tab1:
     st.markdown("<span style='font-family:JetBrains Mono,monospace;font-size:0.75rem;color:#64748B;'>FLAGSHIP BENCHMARKS &amp; NOVEL HITS</span>", unsafe_allow_html=True)
     qcols = st.columns(7)
     quick_targets = ["ABETA42", "PRNP", "MAPT", "SNCA", "NOX4", "ELOVL7", "SLC39A6"]
-    if "prot_dropdown" not in st.session_state: st.session_state["prot_dropdown"] = "ABETA42"
+    if "nm_dis" not in st.session_state: st.session_state["nm_dis"] = "Alzheimer's Disease (AD)"
+    if "nm_prot" not in st.session_state: st.session_state["nm_prot"] = "ABETA42"
+
     for qc, qg in zip(qcols, quick_targets):
         if qc.button(qg, use_container_width=True):
-            st.session_state["prot_dropdown"] = qg
+            st.session_state["nm_prot"] = qg
+            compat_d = get_compatible_diseases(qg)
+            if st.session_state["nm_dis"] not in compat_d:
+                st.session_state["nm_dis"] = compat_d[1] if len(compat_d) > 1 else "All NDDs"
             st.session_state["custom_gene_input"] = ""
 
-    c1, c2 = st.columns([1, 2])
-    with c1: dis_sel = st.selectbox("1. Disease Context", list(DISEASE_MAP.keys()), index=1)
-    choices = get_gene_choices(dis_sel)
-    if st.session_state["prot_dropdown"] not in choices: st.session_state["prot_dropdown"] = choices[0]
-    with c2: prot_sel = st.selectbox("2. Protein / Gene Symbol", choices, key="prot_dropdown")
+    # Strictly compatible 2-way filtered choices
+    dis_choices = get_compatible_diseases(st.session_state["nm_prot"])
+    if st.session_state["nm_dis"] not in dis_choices:
+        st.session_state["nm_dis"] = "All NDDs"
+
+    prot_choices = [ALL_PROT_PLACEHOLDER] + get_compatible_genes(st.session_state["nm_dis"])
+    if st.session_state["nm_prot"] not in prot_choices:
+        st.session_state["nm_prot"] = prot_choices[1] if len(prot_choices) > 1 else ALL_PROT_PLACEHOLDER
+
+    c1, c2, c3 = st.columns([2, 2.2, 0.9])
+    with c1:
+        dis_sel = st.selectbox(
+            f"1. Disease ({len(dis_choices)-1} compatible)" if st.session_state["nm_prot"] != ALL_PROT_PLACEHOLDER else "1. Disease (All NDDs)",
+            dis_choices, key="nm_dis", on_change=on_disease_change
+        )
+    with c2:
+        prot_sel = st.selectbox(
+            f"2. Protein ({len(prot_choices)-1} compatible)",
+            prot_choices, key="nm_prot", on_change=on_protein_change
+        )
+    with c3:
+        st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+        st.button("↺ Reset Both", on_click=reset_filters, use_container_width=True)
 
     custom_gene = st.text_input("Or query ANY human gene symbol from UniProt:", key="custom_gene_input", placeholder="e.g. NOX4, ELOVL7, TREM2, APOE, BACE1, PIKFYVE...")
     target_gene = custom_gene.strip() if custom_gene.strip() else prot_sel
 
-    with st.spinner(f"Querying NEUROMETAL for {target_gene}..."):
-        sym, pname, acc, seq, u_sites, comp, disulf = fetch_uniprot_full(target_gene)
-        if not seq:
-            st.error(f"Could not find human protein `{target_gene}` in UniProt.")
-        else:
-            am = atlas_df[atlas_df["Gene"].str.upper() == sym.upper()]
-            dtags = set()
-            if not am.empty:
-                for dt in am["Diseases"].dropna(): dtags.update(x.strip() for x in dt.split(","))
-            if sym.upper() in CURATED_DISEASE_TAGS:
-                dtags.update(x.strip() for x in CURATED_DISEASE_TAGS[sym.upper()].split(","))
-            d_str = ", ".join(sorted(dtags)) if dtags else "General / User Query"
-            rows = []
-            for key in (target_gene.upper(), sym.upper()):
-                if key in CURATED_EPR_DB:
-                    for met, ev, reg, ligs, geom in CURATED_EPR_DB[key]:
-                        rows.append({"Metal_Ion": met, "Evidence_&_Confidence": ev, "Region": reg, "Coordinating_Residues_&_Donors": ligs, "Geometry_&_Mechanism": geom})
-                    break
-            if u_sites:
-                by_m = {}
-                for m, pos in u_sites: by_m.setdefault(m, []).append(pos)
-                for m, plist in by_m.items():
-                    rows.append({"Metal_Ion": m, "Evidence_&_Confidence": "Confirmed (UniProt/Crystal)", "Region": "Annotated Domain", "Coordinating_Residues_&_Donors": ", ".join(plist), "Geometry_&_Mechanism": "Folded metal site in UniProtKB"})
-            bp = predict_sequence_probs(seq, disulf)
-            seq_html, flagged = render_highlighted_html(seq, bp, 0.65)
-            for pk in cluster_pockets(flagged):
-                rows.append({"Metal_Ion": f"{pk['Pred_Metal']} (AI Predicted)", "Evidence_&_Confidence": f"AI: {pk['AI_Confidence (%)']}% {pk['Confidence_Tier']} ({pk['Ligands_Found']} ligands)", "Region": f"Residues {pk['Range']}", "Coordinating_Residues_&_Donors": pk["Coordinating_Residues"], "Geometry_&_Mechanism": pk["Donor_Geometry"]})
-            if not rows:
-                rows.append({"Metal_Ion": "None Detected", "Evidence_&_Confidence": "No curated sites & no AI pocket >= 65%", "Region": "-", "Coordinating_Residues_&_Donors": "-", "Geometry_&_Mechanism": "Try Tab 03 with lower threshold"})
-            metals_summary = ", ".join(dict.fromkeys(r["Metal_Ion"].split(" (")[0] for r in rows))
-            st.markdown(f"""
-            <div class="nm-card">
-              <div class="nm-card-title">{html.escape(sym)} <span style="color:#64748B;font-weight:400;">— {html.escape(pname)}</span></div>
-              <div class="nm-card-meta">UniProt: <span style="color:#38BDF8;">{acc}</span> &nbsp;·&nbsp; Length: {len(seq)} aa &nbsp;·&nbsp; NDDs: <span style="color:#E2E8F0;">{html.escape(d_str)}</span><br>Compartment: {html.escape(comp)} &nbsp;·&nbsp; Metals Identified: <span style="color:#FCD34D;font-weight:600;">{html.escape(metals_summary)}</span></div>
-            </div>
-            """, unsafe_allow_html=True)
-            st.caption("`AI_Confidence (%)` = average AI certainty across **all** flagged coordinating ligands in the pocket.")
-            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-            st.markdown("**Molecular Sequence Readout** *(hover highlighted ligands for probability)*")
-            st.markdown(render_legend_html() + seq_html, unsafe_allow_html=True)
-
-            # -------- NEW FEATURE: 3D GENERATIVE COORDINATION VISUALIZER --------
-            st.markdown("---")
-            st.markdown("### ◆ 3D Generative Metal–Protein Coordination Visualizer")
-            valid_sites = [r for r in rows if r["Metal_Ion"] != "None Detected"]
-            if valid_sites:
-                site_labels = [f"{r['Metal_Ion']} — {r['Region']} ({r['Coordinating_Residues_&_Donors'][:45]})" for r in valid_sites]
-                vc1, vc2 = st.columns([2, 1])
-                with vc1:
-                    sel_idx = st.selectbox("Select Metal Site to Visualize in 3D:", range(len(site_labels)), format_func=lambda i: site_labels[i])
-                with vc2:
-                    view_mode = st.radio("3D View Mode:", ["Generative Coordination Complex (Atomistic)", "Full AlphaFold 3D Context"], horizontal=False)
-
-                chosen = valid_sites[sel_idx]
-                raw_m = chosen["Metal_Ion"].split(" (")[0].replace("2+", "").replace("+", "").replace("3+", "").split("/")[0].strip()
-                metal_sym = raw_m if raw_m in METAL_HEX else "Cu"
-                ligs = parse_ligands_for_3d(chosen["Coordinating_Residues_&_Donors"], seq)
-
-                if view_mode.startswith("Generative"):
-                    if ligs:
-                        pdb_gen, d_coords, geom_lbl = build_generative_complex_pdb(metal_sym, ligs)
-                        st.caption(f"Interactive 3D **Generative Induced-Fit Model** · Geometry: **{geom_lbl}** · Metal: **{metal_sym}** · Drag to rotate, scroll to zoom.")
-                        render_3d_py3dmol(pdb_gen, metal_sym, d_coords, mode="complex")
-                    else:
-                        st.info("Could not parse individual residue numbers for 3D complex generation on this site.")
-                else:
-                    af_pdb = fetch_alphafold_pdb(acc, is_abeta42=(target_gene.upper() == "ABETA42" or acc == "P05067_Abeta"))
-                    if af_pdb:
-                        rnums = [n for _, n in ligs]
-                        st.caption(f"Interactive **AlphaFold 3D Structure** ({acc}) with predicted **{metal_sym}** site & coordinating side chains highlighted.")
-                        render_3d_py3dmol(af_pdb, metal_sym, [], mode="alphafold", res_nums=rnums)
-                    else:
-                        st.warning("AlphaFold DB PDB not available for this length/entry—switch to 'Generative Coordination Complex (Atomistic)' above.")
+    if target_gene == ALL_PROT_PLACEHOLDER:
+        st.info("Pick a **Protein** (from the dropdown or flagship buttons above) or select a **Disease** first to see its compatible proteins.")
+    else:
+        with st.spinner(f"Querying NEUROMETAL for {target_gene}..."):
+            sym, pname, acc, seq, u_sites, comp, disulf = fetch_uniprot_full(target_gene)
+            if not seq:
+                st.error(f"Could not find human protein `{target_gene}` in UniProt.")
             else:
-                st.info("No coordinating pockets detected above 65% to render in 3D for this query.")
+                dtags = sorted(GENE_TO_DISEASES.get(sym.upper(), set()) | GENE_TO_DISEASES.get(target_gene.upper(), set()))
+                d_str = ", ".join(dtags) if dtags else "General / User Query"
+
+                # Compatibility check if user typed a custom gene while a specific disease is active
+                sel_codes = DISEASE_MAP.get(dis_sel)
+                if custom_gene.strip() and sel_codes and dtags and not (sel_codes & set(dtags)):
+                    st.warning(f"⚠️ Note: `{sym}` is linked to `{d_str}`, which is NOT associated with **{dis_sel}**.")
+
+                rows = []
+                for key in (target_gene.upper(), sym.upper()):
+                    if key in CURATED_EPR_DB:
+                        for met, ev, reg, ligs, geom in CURATED_EPR_DB[key]:
+                            rows.append({"Metal_Ion": met, "Evidence_&_Confidence": ev, "Region": reg, "Coordinating_Residues_&_Donors": ligs, "Geometry_&_Mechanism": geom})
+                        break
+                if u_sites:
+                    by_m = {}
+                    for m, pos in u_sites: by_m.setdefault(m, []).append(pos)
+                    for m, plist in by_m.items():
+                        rows.append({"Metal_Ion": m, "Evidence_&_Confidence": "Confirmed (UniProt/Crystal)", "Region": "Annotated Domain", "Coordinating_Residues_&_Donors": ", ".join(plist), "Geometry_&_Mechanism": "Folded metal site in UniProtKB"})
+                bp = predict_sequence_probs(seq, disulf)
+                seq_html, flagged = render_highlighted_html(seq, bp, 0.65)
+                for pk in cluster_pockets(flagged):
+                    rows.append({"Metal_Ion": f"{pk['Pred_Metal']} (AI Predicted)", "Evidence_&_Confidence": f"AI: {pk['AI_Confidence (%)']}% {pk['Confidence_Tier']} ({pk['Ligands_Found']} ligands)", "Region": f"Residues {pk['Range']}", "Coordinating_Residues_&_Donors": pk["Coordinating_Residues"], "Geometry_&_Mechanism": pk["Donor_Geometry"]})
+                if not rows:
+                    rows.append({"Metal_Ion": "None Detected", "Evidence_&_Confidence": "No curated sites & no AI pocket >= 65%", "Region": "-", "Coordinating_Residues_&_Donors": "-", "Geometry_&_Mechanism": "Try Tab 03 with lower threshold"})
+                metals_summary = ", ".join(dict.fromkeys(r["Metal_Ion"].split(" (")[0] for r in rows))
+                st.markdown(f"""
+                <div class="nm-card">
+                  <div class="nm-card-title">{html.escape(sym)} <span style="color:#64748B;font-weight:400;">— {html.escape(pname)}</span></div>
+                  <div class="nm-card-meta">UniProt: <span style="color:#38BDF8;">{acc}</span> &nbsp;·&nbsp; Length: {len(seq)} aa &nbsp;·&nbsp; NDDs: <span style="color:#E2E8F0;">{html.escape(d_str)}</span><br>Compartment: {html.escape(comp)} &nbsp;·&nbsp; Metals Identified: <span style="color:#FCD34D;font-weight:600;">{html.escape(metals_summary)}</span></div>
+                </div>
+                """, unsafe_allow_html=True)
+                st.caption("`AI_Confidence (%)` = average AI certainty across **all** flagged coordinating ligands in the pocket.")
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+                st.markdown("**Molecular Sequence Readout** *(hover highlighted ligands for probability)*")
+                st.markdown(render_legend_html() + seq_html, unsafe_allow_html=True)
+
+                st.markdown("---")
+                st.markdown("### ◆ 3D Generative Metal–Protein Coordination Visualizer")
+                valid_sites = [r for r in rows if r["Metal_Ion"] != "None Detected"]
+                if valid_sites:
+                    site_labels = [f"{r['Metal_Ion']} — {r['Region']} ({r['Coordinating_Residues_&_Donors'][:45]})" for r in valid_sites]
+                    vc1, vc2 = st.columns([2, 1])
+                    with vc1:
+                        sel_idx = st.selectbox("Select Metal Site to Visualize in 3D:", range(len(site_labels)), format_func=lambda i: site_labels[i])
+                    with vc2:
+                        view_mode = st.radio("3D View Mode:", ["Generative Coordination Complex (Atomistic)", "Full AlphaFold 3D Context"], horizontal=False)
+                    chosen = valid_sites[sel_idx]
+                    raw_m = chosen["Metal_Ion"].split(" (")[0].replace("2+", "").replace("+", "").replace("3+", "").split("/")[0].strip()
+                    metal_sym = raw_m if raw_m in METAL_HEX else "Cu"
+                    ligs = parse_ligands_for_3d(chosen["Coordinating_Residues_&_Donors"], seq)
+                    if view_mode.startswith("Generative"):
+                        if ligs:
+                            pdb_gen, d_coords, geom_lbl = build_generative_complex_pdb(metal_sym, ligs)
+                            st.caption(f"Interactive 3D **Generative Induced-Fit Model** · Geometry: **{geom_lbl}** · Metal: **{metal_sym}** · Drag to rotate, scroll to zoom.")
+                            render_3d_py3dmol(pdb_gen, metal_sym, d_coords, mode="complex")
+                        else: st.info("Could not parse individual residue numbers for 3D complex generation on this site.")
+                    else:
+                        af_pdb = fetch_alphafold_pdb(acc, is_abeta42=(target_gene.upper() == "ABETA42" or acc == "P05067_Abeta"))
+                        if af_pdb:
+                            rnums = [n for _, n in ligs]
+                            st.caption(f"Interactive **AlphaFold 3D Structure** ({acc}) with predicted **{metal_sym}** site & coordinating side chains highlighted.")
+                            render_3d_py3dmol(af_pdb, metal_sym, [], mode="alphafold", res_nums=rnums)
+                        else: st.warning("AlphaFold DB PDB not available for this length/entry—switch to 'Generative Coordination Complex (Atomistic)' above.")
+                else:
+                    st.info("No coordinating pockets detected above 65% to render in 3D for this query.")
 
 with tab2:
     f1, f2, f3 = st.columns(3)
@@ -656,11 +640,10 @@ with tab4:
     </div>
     """, unsafe_allow_html=True)
     KNOWN_PRIORS = {"PRNP":["ABETA42","APP","LRP1","CLU","MAPT","SNCA","SLC39A6","SLC39A10","GRIN2B"],"APP":["PRNP","CLU","APOE","LRP1","BACE1","TREM2","MAPT","SLC31A1","MT3"],"ABETA42":["PRNP","CLU","APOE","LRP1","TREM2","MAPT","SNCA","MT3","SLC31A1"],"MAPT":["SNCA","APP","PRNP","CLU","BIN1","LRP1"],"SNCA":["MAPT","APP","PRNP","PRKN","LRRK2","ATP13A2","MT3"]}
-    all_choices = get_gene_choices("All NDDs")
     c_pa, c_pb = st.columns(2)
-    with c_pa: pa = st.selectbox("[BETA] Step 1 · Protein A", all_choices, index=all_choices.index("PRNP") if "PRNP" in all_choices else 0)
+    with c_pa: pa = st.selectbox("[BETA] Step 1 · Protein A", ALL_GENES, index=ALL_GENES.index("PRNP") if "PRNP" in ALL_GENES else 0)
     priors = KNOWN_PRIORS.get(pa.upper(), ["ABETA42", "APP", "PRNP", "CLU", "MAPT"])
-    with c_pb: pb = st.selectbox("[BETA] Step 2 · Protein B (AI-Prioritized)", priors + [g for g in all_choices if g not in priors], index=0)
+    with c_pb: pb = st.selectbox("[BETA] Step 2 · Protein B (AI-Prioritized)", priors + [g for g in ALL_GENES if g not in priors], index=0)
     st.caption("AI-Suggested Compatible Partners for `" + pa + "`: **" + ", ".join(priors[:6]) + "**")
     thr_b = st.slider("[BETA] Minimum Per-Residue Confidence (%)", 45, 90, 65, 5)
     if st.button("Run Beta Bridge Screen"):
