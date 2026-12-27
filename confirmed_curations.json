@@ -1,0 +1,19 @@
+{
+  "sites": [],
+  "complexes": [
+    {
+      "protein_a": "PRNP",
+      "protein_b": "ABETA42",
+      "metal": "Cu2+",
+      "diseases": "AD, Prion",
+      "shared_ligands": "PrP His96/His111/Octarepeats <-> Abeta Asp1/His6/His13/His14",
+      "mechanism": "Cu2+-dependent plasma membrane transport & ternary bridging (Millhauser Lab, JBC 2025)",
+      "method": "Mixed-isotope ESEEM / DEER EPR",
+      "reference": "10.1016/j.jbc.2025.108311",
+      "submitted_by": "Millhauser Lab (Curated)",
+      "date": "2025"
+    }
+  ],
+  "pending": [],
+  "auto_pockets": []
+}
