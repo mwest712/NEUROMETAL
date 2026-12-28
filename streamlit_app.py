@@ -254,7 +254,7 @@ else:
 
 confirmed_genes_set = {str(s.get("gene", "")).upper() for s in curations.get("sites", [])}
 if confirmed_genes_set:
-    atlas_df.loc[atlas_df["Gene"].str.upper().isin(confirmed_genes_set), "Status"] = "Experimentally_Characterized"
+    atlas_df.loc[atlas_df["Gene"].str.upper().isin(confirmed_genes_set), "Status"] = "Experimentally_Confirmed"
 
 def get_tier(pct):
     if pct >= 85.0: return "🟢 High (>=85%)"
@@ -656,10 +656,10 @@ st.markdown(f"""
 <div class="nm-hero">
   <div class="nm-eyebrow">Computational Biometal Intelligence</div>
   <div class="nm-headline">Mapping Metal Coordination Across the Neurodegenerative Proteome</div>
-  <div class="nm-sub">Separating experimentally characterized EPR/NMR/XAS coordination spheres and canonical metal families from unvalidated AI predictions across Alzheimer's, Parkinson's, ALS, and prion biology.</div>
+  <div class="nm-sub">Separating experimentally confirmed EPR/NMR/XAS coordination spheres and canonical metal families from unvalidated AI predictions across Alzheimer's, Parkinson's, ALS, and prion biology.</div>
 </div>
 <div class="nm-stats">
-  <div class="nm-stat"><div class="nm-stat-val">{n_curated_sites}</div><div class="nm-stat-lbl">Experimentally Characterized</div></div>
+  <div class="nm-stat"><div class="nm-stat-val">{n_curated_sites}</div><div class="nm-stat-lbl">Experimentally Confirmed</div></div>
   <div class="nm-stat"><div class="nm-stat-val">{n_canonical}</div><div class="nm-stat-lbl">Canonical / UniProt Pockets</div></div>
   <div class="nm-stat"><div class="nm-stat-val">{n_uncurated_ai}</div><div class="nm-stat-lbl">AI-Predicted (Uncurated)</div></div>
   <div class="nm-stat"><div class="nm-stat-val">96.0% Detection</div><div class="nm-stat-lbl">Stage 1 Held-Out ROC-AUC</div></div>
@@ -775,7 +775,7 @@ with tab1:
 
                 rel_cplx = [c for c in curations.get("complexes", []) if sym.upper() in (str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper()) or target_gene.upper() in (str(c.get("protein_a","")).upper(), str(c.get("protein_b","")).upper())]
                 if rel_cplx:
-                    st.markdown("**Experimentally Characterized Metal-Bridged Complexes Involving This Protein:**")
+                    st.markdown("**Experimentally Confirmed Metal-Bridged Complexes Involving This Protein:**")
                     st.dataframe(pd.DataFrame(rel_cplx)[["protein_a","protein_b","metal","shared_ligands","mechanism","method","reference"]], use_container_width=True, hide_index=True)
 
                 st.markdown("**Molecular Sequence Readout** *(hover highlighted ligands for probability)*")
@@ -813,7 +813,7 @@ with tab2:
     with f3: df_met = st.selectbox("Predicted Metal", ["All"] + METALS)
     f4, f5, f6 = st.columns(3)
     with f4: cf = st.selectbox("Brain Compartment", ["Synapse / Extracellular / Endosome / ER / Mito Only", "All Compartments"])
-    with f5: sf = st.selectbox("Novelty / Curation Status", ["Uncurated_AI_Candidate", "Experimentally_Characterized", "Canonical_Metal_Family", "Annotated_UniProt_Training", "All"])
+    with f5: sf = st.selectbox("Novelty / Curation Status", ["Uncurated_AI_Candidate", "Experimentally_Confirmed", "Canonical_Metal_Family", "Annotated_UniProt_Training", "All"])
     with f6: zf = st.checkbox("Hide Skin/Muscle/Canonical ZNF TFs", value=True)
     d = atlas_df.copy()
     if gf.strip(): d = d[d["Gene"].str.upper().str.contains(gf.strip().upper(), na=False) | d["UniProt"].str.upper().str.contains(gf.strip().upper(), na=False)]
